@@ -40,6 +40,11 @@ internal sealed class DeepSeekDesktopTaskReader
         @"session-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    /// <summary>How long an unanswered question still counts as waiting. Drafts outlive the
+    /// conversation when the desktop app closes mid-question, so an old record is treated as
+    /// history rather than as a task the user is expected to answer.</summary>
+    internal static readonly TimeSpan StaleQuestionWindow = TimeSpan.FromMinutes(30);
+
     private readonly string _levelDbDirectory;
     private readonly DeepSeekHarnessSessionReader _sessionReader;
     private readonly Func<DateTimeOffset> _clock;
@@ -73,7 +78,7 @@ internal sealed class DeepSeekDesktopTaskReader
         // The harness projection cache is the accurate local task state (title, model, open turn,
         // pending questions); LocalStorage remains the fallback for conversations it has not
         // checkpointed yet and for the prompt text the user has not sent.
-        var tasks = MergeTasks(BuildTasks(ReadEntries(cancellationToken)),
+        var tasks = MergeTasks(BuildTasks(ReadEntries(cancellationToken), now),
             _sessionReader.Read(limit, cancellationToken));
         lock (_sync)
         {
@@ -127,25 +132,27 @@ internal sealed class DeepSeekDesktopTaskReader
     /// before a reset is a completed message, so the first one names the conversation the way chat
     /// apps usually do and the last one is the latest thing the user sent.
     /// </summary>
-    private static List<AiThreadSummary> BuildTasks(List<DesktopEntry> entries)
+    private static List<AiThreadSummary> BuildTasks(List<DesktopEntry> entries, DateTimeOffset now)
     {
         var sessions = new Dictionary<string, SessionBuilder>(StringComparer.OrdinalIgnoreCase);
+        var sequence = 0;
         foreach (var entry in entries)
         {
             var builder = GetSession(sessions, entry.SessionId);
+            sequence++;
             switch (entry.Kind)
             {
                 case DesktopEntryKind.Prompt:
-                    builder.AddPrompt(entry.Text, entry.Timestamp);
+                    builder.AddPrompt(entry.Text, entry.Timestamp, sequence);
                     break;
                 case DesktopEntryKind.Questions:
-                    builder.AddQuestions(entry.Text, entry.Timestamp);
+                    builder.AddQuestions(entry.Text, entry.Timestamp, sequence);
                     break;
             }
         }
 
         return AiManagerService.SortTasksByStatusAndTime(
-                sessions.Values.Where(builder => builder.HasContent).Select(builder => builder.Build()))
+                sessions.Values.Where(builder => builder.HasContent).Select(builder => builder.Build(now)))
             .ToList();
 
         static SessionBuilder GetSession(Dictionary<string, SessionBuilder> sessions, string id)
@@ -296,10 +303,14 @@ internal sealed class DeepSeekDesktopTaskReader
         private string? _openPrompt;
         private string? _firstPrompt;
         private string? _latestPrompt;
-        private bool _waitingForInput;
+        private bool _questionsPending;
+        private int _questionsAt = -1;
+        private int _sentAt = -1;
+        private DateTimeOffset _questionsAtUtc;
         private DateTimeOffset _updatedAt;
 
-        public void AddPrompt(string? value, DateTimeOffset timestamp)        {
+        public void AddPrompt(string? value, DateTimeOffset timestamp, int sequence)
+        {
             if (timestamp > _updatedAt) _updatedAt = timestamp;
             var text = ReadPromptText(value);
             if (string.IsNullOrWhiteSpace(text))
@@ -309,12 +320,18 @@ internal sealed class DeepSeekDesktopTaskReader
                 _firstPrompt ??= _openPrompt;
                 _latestPrompt = _openPrompt;
                 _openPrompt = null;
+                _sentAt = sequence;
                 return;
             }
             _openPrompt = text;
         }
 
-        public void AddQuestions(string? value, DateTimeOffset timestamp)
+        /// <summary>
+        /// The record always repeats the question state, so the last write decides: an empty
+        /// <c>progressByRequest</c> means the question was answered and must clear the state. Only
+        /// latching a pending question kept finished conversations stuck on "waiting for input".
+        /// </summary>
+        public void AddQuestions(string? value, DateTimeOffset timestamp, int sequence)
         {
             if (timestamp > _updatedAt) _updatedAt = timestamp;
             if (value is null) return;
@@ -323,8 +340,12 @@ internal sealed class DeepSeekDesktopTaskReader
                 using var document = JsonDocument.Parse(value);
                 if (document.RootElement.ValueKind != JsonValueKind.Object) return;
                 if (!document.RootElement.TryGetProperty("progressByRequest", out var progress)) return;
-                if (progress.ValueKind == JsonValueKind.Object && progress.EnumerateObject().Any())
-                    _waitingForInput = true;
+                _questionsPending = progress.ValueKind == JsonValueKind.Object && progress.EnumerateObject().Any();
+                if (_questionsPending)
+                {
+                    _questionsAt = sequence;
+                    _questionsAtUtc = timestamp;
+                }
             }
             catch (JsonException) { }
         }
@@ -333,20 +354,25 @@ internal sealed class DeepSeekDesktopTaskReader
                                   !string.IsNullOrWhiteSpace(_firstPrompt) ||
                                   !string.IsNullOrWhiteSpace(_latestPrompt);
 
-        public AiThreadSummary Build()
+        public AiThreadSummary Build(DateTimeOffset now)
         {
             if (_openPrompt is not null)
             {
                 _firstPrompt ??= _openPrompt;
                 _latestPrompt = _openPrompt;
             }
+            // A question nobody answered while the app kept writing is a real wait. Once the
+            // session has been silent for a long time the app was closed or the conversation moved
+            // on, and the leftover draft would otherwise mark a finished task as waiting forever.
+            var waiting = _questionsPending && _questionsAt > _sentAt &&
+                          now - _questionsAtUtc <= StaleQuestionWindow;
             return new AiThreadSummary
             {
                 Id = id,
                 Title = TaskTitleFormatter.Clean(_firstPrompt) is { Length: > 0 } first ? first : "未命名任务",
                 ConversationTitle = _firstPrompt,
                 LatestUserMessage = _latestPrompt,
-                Status = _waitingForInput ? "waitingOnUserInput" : "completed",
+                Status = waiting ? "waitingOnUserInput" : "completed",
                 Source = AiProviderModes.DeepSeek,
                 // The app keeps its model choice in the cloud; nothing local names the model.
                 OpenUri = "dsh://open",

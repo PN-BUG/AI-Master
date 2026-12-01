@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -154,9 +155,18 @@ internal static partial class Program
         var previousFixture = Environment.GetEnvironmentVariable(ConnectionFixtureEnvironment);
         try
         {
-            Environment.SetEnvironmentVariable("CODEX_EXECUTABLE", Environment.ProcessPath);
+            var executable = Environment.ProcessPath!;
             Environment.SetEnvironmentVariable(ConnectionFixtureEnvironment, directory);
-            await using var client = new CodexAppServerClient();
+            Func<ProcessStartInfo>? startInfoFactory = null;
+            if (Path.GetFileName(executable).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                startInfoFactory = () => new ProcessStartInfo(executable)
+                {
+                    ArgumentList = { typeof(Program).Assembly.Location, "app-server", "--listen", "stdio://" },
+                };
+            }
+            else Environment.SetEnvironmentVariable("CODEX_EXECUTABLE", executable);
+            await using var client = new CodexAppServerClient(startInfoFactory);
             await check(client, directory);
         }
         finally
@@ -206,6 +216,7 @@ internal static partial class Program
         var directory = Environment.GetEnvironmentVariable(ConnectionFixtureEnvironment);
         if (args.Length == 0 || args[0] != "app-server" || string.IsNullOrWhiteSpace(directory)) return false;
         var mode = File.ReadAllText(Path.Combine(directory, "mode"));
+        if (mode == "chat-room") Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var processId = Environment.ProcessId;
         File.WriteAllText(Path.Combine(directory, processId + ".started"), "started");
         var launch = Directory.GetFiles(directory, "*.started").Length;
@@ -257,8 +268,33 @@ internal static partial class Program
                         }
                     }};
                 }
+                if (mode == "chat-room")
+                {
+                    response["result"] = method switch
+                    {
+                        "thread/list" => JsonNode.Parse("""{"data":[{"id":"source-1","name":"已有会话","cwd":"G:/fixture"}]}"""),
+                        "thread/start" => JsonNode.Parse("""{"thread":{"id":"room-native-1"},"model":"fixture-model"}"""),
+                        "thread/fork" => JsonNode.Parse("""{"thread":{"id":"room-fork-1"},"model":"fixture-model"}"""),
+                        "thread/resume" => new JsonObject
+                        {
+                            ["thread"] = new JsonObject { ["id"] = root.GetProperty("params").GetProperty("threadId").GetString() },
+                            ["model"] = "fixture-model"
+                        },
+                        "turn/start" => JsonNode.Parse("""{"turn":{"id":"turn-1","status":"inProgress"}}"""),
+                        _ => response["result"]?.DeepClone()
+                    };
+                    if (method == "turn/start")
+                        File.WriteAllText(Path.Combine(directory, "chat-turn.json"), root.GetProperty("params").GetRawText());
+                }
             }
             Console.WriteLine(response.ToJsonString());
+            if (mode == "chat-room" && method == "turn/start")
+            {
+                var threadId = root.GetProperty("params").GetProperty("threadId").GetRawText();
+                Console.WriteLine("""{"method":"item/completed","params":{"threadId":"other-thread","turnId":"turn-1","item":{"type":"agentMessage","text":"unrelated reply"}}}""");
+                Console.WriteLine($$$$"""{"method":"item/completed","params":{"threadId":{{{{threadId}}}},"turnId":"turn-1","item":{"type":"agentMessage","phase":"final_answer","text":"房间内的实际回复"}}}""");
+                Console.WriteLine($$$$"""{"method":"turn/completed","params":{"threadId":{{{{threadId}}}},"turn":{"id":"turn-1","status":"completed","items":[]}}}""");
+            }
             Console.Out.Flush();
             if (mode == "close-stdout-once" && launch == 1 && method != "initialize")
             {

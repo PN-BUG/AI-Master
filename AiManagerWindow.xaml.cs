@@ -206,6 +206,8 @@ public partial class AiManagerWindow : Window
 
     private void About_Click(object sender, RoutedEventArgs e) => new AboutWindow(this).ShowDialog();
 
+    private void GroupChatButton_Click(object sender, RoutedEventArgs e) => GroupChatWindow.ShowOrActivate();
+
     private void OfficialWebsite_Click(object sender, RoutedEventArgs e)
     {
         try

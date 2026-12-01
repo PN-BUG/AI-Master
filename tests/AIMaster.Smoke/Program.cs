@@ -19,6 +19,11 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         IsolateUserDataHomes();
+        if (args.Contains("--chat-room-tests", StringComparer.OrdinalIgnoreCase))
+        {
+            VerifyChatRoom();
+            return 0;
+        }
         if (args.Contains("--forecast-tests", StringComparer.OrdinalIgnoreCase))
         {
             LocalizationService.SetLanguage(LocalizationService.English);

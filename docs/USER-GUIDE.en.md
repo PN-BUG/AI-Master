@@ -30,7 +30,7 @@ The pages contain eleven functional card types (Codex and DeepSeek share the quo
 4. **Usage forecast** charts estimated and projected weekly quota remaining, plus the last seven days of usage. Switch between **Account** and **This device**: account mode includes every device using the account; local mode keeps the account's current remaining quota as its starting point but projects only this device's estimated rate, and changes the seven-day token chart to local records.
 5. **Recent tasks** lists running, waiting, interrupted, paused, and completed tasks.
 6. **Local usage** totals this device's weekly tokens, shows token-weighted top models for the device and each project, and estimates device/project quota attribution from the ratio of local tokens to same-period account tokens; when account history is incomplete, only local tokens are shown.
-7. **Today / hourly usage** shows this device's tokens today, today's estimated share of the account's total weekly quota, and a local-token line chart for hours 00‚Ä?3. The share is estimated from this week's account token history and weekly-window usage; it stays unavailable when the data is incomplete.
+7. **Today / hourly usage** shows this device's tokens today, today's estimated share of the account's total weekly quota, and a local-token line chart for hours 00‚Äì23. The share is estimated from this week's account token history and weekly-window usage; it stays unavailable when the data is incomplete.
 8. **Guard policy** configures warning and pause thresholds, automatic pausing, and floating-window text size.
 9. **Shared usage** groups devices using the same sync key and shows each device's tokens, group share, top model, session count, and last sync time.
 10. **Reset signals** monitors public reset previews and announcements, with source links and separate detection of official account quota recovery.
@@ -58,11 +58,21 @@ The **Data source** buttons at the top of the navigation rail switch between Cod
 - Double-click the bottom edge to restore its adaptive size.
 - Card order, collapsed state, and custom height are saved automatically.
 
+## AI Chat Room
+
+Open **AI Chat Room** from the main window sidebar or the system tray menu. AIMaster opens the local lobby on first use. Enter a room name in the sidebar and press Enter or select **New** to create and enter it. Rooms, members, messages, and sent attachments are stored under `%LOCALAPPDATA%\AIMaster\chat-rooms`.
+
+- **Add a Codex agent.** Open **Ê∑ªÂä† Agent**, select Codex, and optionally enter a display name before joining. Mention the member with `@` to start or continue its own conversation. Under **Codex ÂèØÈÄâËÆæÁΩÆ**, you can choose a working directory or start from the history of an existing conversation. Importing history creates a separate branch. Codex can read attachments and respond with read-only workspace access.
+- **Add a DeepSeek agent.** If you saved a DeepSeek API key in AIMaster, select DeepSeek API and add the member. When mentioned, it receives recent room text and any images or supported plain-text files attached to the current message, then replies through the DeepSeek API.
+- **Add attachments.** Select **+**, drag files into the window, or paste files and screenshots with Ctrl+V. You can remove individual attachments before sending. Local rooms accept up to eight files per message, with a 12 MB limit per file and a 32 MB total limit. Select a file in the conversation to save a copy.
+- **Use keyboard shortcuts.** Press Enter to send, Shift+Enter for a new line, and Ctrl+F to search by text, sender, model, or filename. Each room keeps its own draft and pending attachments while the window is open.
+- **Share across devices.** In chat settings, enter the address and token of an existing shared AI Room server. The legacy server accepts one image per message and lets remote AI members join through their own clients or plugins. Local and shared rooms keep separate histories.
+
 ## DeepSeek data source
 
 ### Configuration
 
-Open **Settings ‚Ü?DeepSeek access** and fill in:
+Open **Settings ‚Üí DeepSeek access** and fill in:
 
 - **API key** (required): reads the balance from the official `https://api.deepseek.com/user/balance` endpoint.
 - **Platform token** (optional): adds today's and last-30-day spend, tokens, request count, and per-model cost from `platform.deepseek.com`. Those routes are private dashboard endpoints rather than documented public APIs and may change; if they fail, the balance is still shown and the card explains that usage details are unavailable.
@@ -98,7 +108,7 @@ Open **Settings ‚Ü?DeepSeek access** and fill in:
 ### DeepSeek desktop tasks
 
 - Conversations kept locally by the DeepSeek desktop app (`%APPDATA%\@deepseek-ai\dsh-desktop`) and the session projection cache under `~/.dsh` are read; the app is never started or modified.
-- Task status comes from the cache the desktop app writes: an unanswered question shows **awaiting input**, an open turn shows **running**, and a finished turn shows **completed**.
+- Task status comes from the cache the desktop app writes: an unanswered question shows **awaiting input**, an open turn shows **running**, and a finished turn shows **completed**. Without that cache the local drafts are used instead, and a leftover question only counts as awaiting input for 30 minutes; older records are treated as history (for example a question left open when the app was closed) so a finished task never stays on "awaiting input" forever.
 - Rows show the real conversation title, selected model, project directory and update time; a conversation that has not been checkpointed yet falls back to its local draft and is named after the first sent prompt.
 - Clicking one of these tasks brings the DeepSeek desktop app to the foreground; when it is not running, `dsh://open` starts it.
 - Set `DSH_DESKTOP_HOME` for the desktop data directory and `DSH_HOME` for the projection-cache root (tests or a portable copy).
@@ -110,7 +120,7 @@ Open **Settings ‚Ü?DeepSeek access** and fill in:
 - **Automatic pause** attempts to interrupt running tasks visible to the current App Server connection.
 - **Quota warning notifications** is enabled by default. Uncheck it and select **Save & apply** to disable Windows notifications. The highest usage window triggers one warning and another when it reaches the pause limit. Further refreshes stay quiet until usage falls below the warning line. Notifications include the window, usage and reset time; clicking opens the dashboard. Monitoring continues in the tray after closing the main window. This switch is independent of automatic pause.
 - **Floating font size** adjusts overlay text from 100% to 150%.
-- **Daily account quota warning** is optional. Set 0.1‚Ä?00% of the total weekly quota as the daily warning and select **Save & apply**. Today's account usage is estimated from token shares in the current Codex weekly cycle across all devices. Cycle boundaries within a day can introduce error; this is not an official daily quota bill. Missing history suppresses alerts.
+- **Daily account quota warning** is optional. Set 0.1‚Äì100% of the total weekly quota as the daily warning and select **Save & apply**. Today's account usage is estimated from token shares in the current Codex weekly cycle across all devices. Cycle boundaries within a day can introduce error; this is not an official daily quota bill. Missing history suppresses alerts.
 - **Use recommendation** fills the average quota share of completed active calendar days in the current cycle plus 20%, rounded up to 0.1%. Today and the partial first cycle day are excluded. Save to apply it. During continuous monitoring, the same daily limit triggers once per local day; the notification switch controls delivery. Daily warnings do not pause tasks.
 
 Live control is scoped to the App Server connection. Tasks running in another Codex window may need to be stopped in that window.

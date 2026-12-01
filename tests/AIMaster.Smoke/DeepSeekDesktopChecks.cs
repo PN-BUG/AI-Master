@@ -102,6 +102,57 @@ internal static partial class Program
                 task.Id == "session-66666666-6666-6666-6666-666666666666");
             Check(english is { Title: "English prompt", Status: "completed" },
                 "Latin-1-tagged LocalStorage JSON (ASCII-only prompts and empty question states) is decoded");
+
+            // A question record is repeated on every write, so an empty one answers it; a message
+            // sent afterwards also proves the question is gone. Neither may stay stuck on waiting.
+            WriteLevelDbLog(Path.Combine(levelDb, "000006.log"),
+            [
+                ("_dsh-app://app dsh.conversation.session-77777777-7777-7777-7777-777777777777",
+                    DesktopLatin1Value("""{"draft":{"text":"解决卡住的任务","references":[]}}""")),
+                ("_dsh-app://app dsh.conversation.session-77777777-7777-7777-7777-777777777777",
+                    DesktopLatin1Value("""{"draft":{"text":"","references":[]}}""")),
+                ("_dsh-app://app dsh.user-questions.drafts.v1.session-77777777-7777-7777-7777-777777777777",
+                    DesktopLatin1Value("""{"progressByRequest":{"question:1":{"wait":"editing"}}}""")),
+                ("_dsh-app://app dsh.conversation.session-77777777-7777-7777-7777-777777777777",
+                    DesktopLatin1Value("""{"draft":{"text":"继续下一步","references":[]}}""")),
+                ("_dsh-app://app dsh.conversation.session-77777777-7777-7777-7777-777777777777",
+                    DesktopLatin1Value("""{"draft":{"text":"","references":[]}}""")),
+                ("_dsh-app://app dsh.conversation.session-88888888-8888-8888-8888-888888888888",
+                    DesktopLatin1Value("""{"draft":{"text":"另一个任务","references":[]}}""")),
+                ("_dsh-app://app dsh.conversation.session-88888888-8888-8888-8888-888888888888",
+                    DesktopLatin1Value("""{"draft":{"text":"","references":[]}}""")),
+                ("_dsh-app://app dsh.user-questions.drafts.v1.session-88888888-8888-8888-8888-888888888888",
+                    DesktopLatin1Value("""{"progressByRequest":{"question:2":{"wait":"editing"}}}""")),
+                ("_dsh-app://app dsh.user-questions.drafts.v1.session-88888888-8888-8888-8888-888888888888",
+                    DesktopLatin1Value("""{"progressByRequest":{}}"""))
+            ]);
+            var cleared = reader.Read(60);
+            Check(cleared.Single(task => task.Id == "session-77777777-7777-7777-7777-777777777777").Status == "completed",
+                "a message sent after a question clears the waiting state instead of latching it");
+            Check(cleared.Single(task => task.Id == "session-88888888-8888-8888-8888-888888888888").Status == "completed",
+                "an empty question record clears the waiting state");
+            Check(cleared.Single(task => task.Id == "session-11111111-1111-1111-1111-111111111111").Status ==
+                  "waitingOnUserInput",
+                "a conversation whose newest question record is still open keeps waiting for input");
+
+            // A draft outlives the conversation when the desktop app closes mid-question: an old
+            // unanswered record must not mark a finished task as waiting forever.
+            var staleLog = Path.Combine(levelDb, "000007.log");
+            WriteLevelDbLog(staleLog,
+            [
+                ("_dsh-app://app dsh.conversation.session-99999999-9999-9999-9999-999999999999",
+                    DesktopLatin1Value("""{"draft":{"text":"早已关闭的任务","references":[]}}""")),
+                ("_dsh-app://app dsh.conversation.session-99999999-9999-9999-9999-999999999999",
+                    DesktopLatin1Value("""{"draft":{"text":"","references":[]}}""")),
+                ("_dsh-app://app dsh.user-questions.drafts.v1.session-99999999-9999-9999-9999-999999999999",
+                    DesktopLatin1Value("""{"progressByRequest":{"question:3":{"wait":"editing"}}}"""))
+            ]);
+            var staleAt = DateTimeOffset.Parse("2026-11-13T18:00:00+08:00").AddHours(-6);
+            File.SetCreationTimeUtc(staleLog, staleAt.UtcDateTime);
+            File.SetLastWriteTimeUtc(staleLog, staleAt.UtcDateTime);
+            Check(reader.Read(60).Single(task => task.Id == "session-99999999-9999-9999-9999-999999999999").Status ==
+                  "completed",
+                "a question left behind by a long-closed conversation no longer reports waiting for input");
         }
         finally
         {

@@ -142,6 +142,7 @@ internal sealed class AiManagerService : IAsyncDisposable
     }
 
     public AiManagerSettings Settings { get; private set; }
+    internal string? ReadChatDeepSeekKey() => ReadSettings()?.DeepSeekApiKey;
     public AiManagerSnapshot? LastSnapshot { get; private set; }
     public string? LastQuotaError { get; private set; }
     public string? LastDeepSeekError { get; private set; }

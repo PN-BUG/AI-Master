@@ -15,6 +15,7 @@ public partial class App : WpfApplication
     private Icon? _trayIconImage;
     private Forms.ToolStripMenuItem? _showMainMenuItem;
     private Forms.ToolStripMenuItem? _showFloatingMenuItem;
+    private Forms.ToolStripMenuItem? _showGroupChatMenuItem;
     private Forms.ToolStripMenuItem? _exitMenuItem;
     private TrayNotificationQueue? _trayNotifications;
     private NotificationCenterService? _notificationCenter;
@@ -29,6 +30,7 @@ public partial class App : WpfApplication
     public static new App Current => (App)WpfApplication.Current;
     public bool IsExiting { get; private set; }
     internal bool IsTrayIconVisible => _trayIcon?.Visible == true;
+    internal string? ReadChatDeepSeekKey() => _taskMonitorService?.ReadChatDeepSeekKey();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -96,6 +98,8 @@ public partial class App : WpfApplication
         _showMainMenuItem.Click += (_, _) => Dispatcher.Invoke(ShowMainWindow);
         _showFloatingMenuItem = new Forms.ToolStripMenuItem();
         _showFloatingMenuItem.Click += (_, _) => Dispatcher.Invoke(AiFloatingWindow.ShowOrActivate);
+        _showGroupChatMenuItem = new Forms.ToolStripMenuItem();
+        _showGroupChatMenuItem.Click += (_, _) => Dispatcher.Invoke(GroupChatWindow.ShowOrActivate);
         _exitMenuItem = new Forms.ToolStripMenuItem();
         _exitMenuItem.Click += (_, _) => Dispatcher.Invoke(ExitApplication);
 
@@ -103,6 +107,7 @@ public partial class App : WpfApplication
         menu.Items.AddRange(new Forms.ToolStripItem[] {
             _showMainMenuItem,
             _showFloatingMenuItem,
+            _showGroupChatMenuItem,
             new Forms.ToolStripSeparator(),
             _exitMenuItem
         });
@@ -204,9 +209,10 @@ public partial class App : WpfApplication
 
     private void UpdateTrayLanguage()
     {
-        if (_showMainMenuItem is null || _showFloatingMenuItem is null || _exitMenuItem is null) return;
+        if (_showMainMenuItem is null || _showFloatingMenuItem is null || _showGroupChatMenuItem is null || _exitMenuItem is null) return;
         _showMainMenuItem.Text = LocalizationService.L("显示主窗口", "Show main window");
         _showFloatingMenuItem.Text = LocalizationService.L("AI 悬浮监控", "AI floating monitor");
+        _showGroupChatMenuItem.Text = LocalizationService.L("AI聊天室", "AI Chat Room");
         _exitMenuItem.Text = LocalizationService.L("退出", "Exit");
     }
 

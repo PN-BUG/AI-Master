@@ -500,6 +500,9 @@
                     <RadioButton x:Name="UsagePageButton" Content="用量分析" Tag="usage" GroupName="DashboardPages" Style="{StaticResource PageButton}" Checked="DashboardPage_Checked"/>
                     <RadioButton x:Name="SharedPageButton" Content="共享统计" Tag="shared" GroupName="DashboardPages" Style="{StaticResource PageButton}" Checked="DashboardPage_Checked"/>
                     <RadioButton x:Name="SettingsPageButton" Content="设置" Tag="settings" GroupName="DashboardPages" Style="{StaticResource PageButton}" Checked="DashboardPage_Checked"/>
+                    <Button x:Name="GroupChatButton" Content="💬 AI聊天室" ToolTip="和其他设备上的人和 AI 聊天"
+                            Style="{StaticResource SidebarActionButton}" Height="34" Margin="0,12,0,0"
+                            HorizontalContentAlignment="Left" Click="GroupChatButton_Click"/>
                 </StackPanel>
                 </ScrollViewer>
                 <Border x:Name="ApplicationControls" Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,12,0,0">

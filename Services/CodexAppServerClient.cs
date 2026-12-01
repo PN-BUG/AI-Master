@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -22,6 +23,7 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
     private readonly SemaphoreSlim _connectLock = new(1, 1);
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly Func<ProcessStartInfo>? _startInfoFactory;
     private Process? _process;
     private StreamWriter? _input;
     private Task? _readerTask;
@@ -29,6 +31,11 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
     private long _connectionId;
     private long _initializedConnectionId = -1;
     private int _disposed;
+    internal event Action<string, JsonElement>? NotificationReceived;
+    internal event Action<Exception>? ConnectionLost;
+
+    internal CodexAppServerClient(Func<ProcessStartInfo>? startInfoFactory = null) =>
+        _startInfoFactory = startInfoFactory;
 
     public bool IsConnected => Volatile.Read(ref _initializedConnectionId) == Volatile.Read(ref _connectionId) &&
                                IsTransportAvailable;
@@ -59,23 +66,14 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
             if (IsConnected) return (Volatile.Read(ref _connectionId), _input!);
             CloseTransport();
             linked.Token.ThrowIfCancellationRequested();
-            var executable = ResolveCodexExecutable();
-            if (executable == null)
-                throw new FileNotFoundException(
-                    "未找到 Codex CLI。已检查 CODEX_EXECUTABLE、OpenAI Codex 桌面安装目录、PATH、npm 和常用用户安装目录。");
-            var isCommandShim = Path.GetExtension(executable).Equals(".cmd", StringComparison.OrdinalIgnoreCase);
-            var info = new ProcessStartInfo
-            {
-                FileName = isCommandShim ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : executable,
-                Arguments = isCommandShim
-                    ? $"/d /s /c \"\"{executable}\" app-server --listen stdio://\""
-                    : "app-server --listen stdio://",
-                UseShellExecute = false,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
+            var info = _startInfoFactory?.Invoke() ?? CreateAppServerStartInfo();
+            info.UseShellExecute = false;
+            info.RedirectStandardInput = true;
+            info.RedirectStandardOutput = true;
+            info.RedirectStandardError = true;
+            info.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            info.StandardOutputEncoding = Encoding.UTF8;
+            info.CreateNoWindow = true;
             _process = Process.Start(info) ?? throw new InvalidOperationException("无法启动 codex app-server。");
             _process.ErrorDataReceived += (_, args) =>
             {
@@ -109,6 +107,20 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
             }
         }
         finally { _connectLock.Release(); }
+    }
+
+    private static ProcessStartInfo CreateAppServerStartInfo()
+    {
+        var executable = ResolveCodexExecutable() ?? throw new FileNotFoundException(
+            "未找到 Codex CLI。已检查 CODEX_EXECUTABLE、OpenAI Codex 桌面安装目录、PATH、npm 和常用用户安装目录。");
+        var isCommandShim = Path.GetExtension(executable).Equals(".cmd", StringComparison.OrdinalIgnoreCase);
+        return new ProcessStartInfo
+        {
+            FileName = isCommandShim ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : executable,
+            Arguments = isCommandShim
+                ? $"/d /s /c \"\"{executable}\" app-server --listen stdio://\""
+                : "app-server --listen stdio://",
+        };
     }
 
     private void CloseTransport()
@@ -341,7 +353,8 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
 
     private void InvalidateConnection(long connectionId, Exception exception)
     {
-        Interlocked.CompareExchange(ref _initializedConnectionId, -1, connectionId);
+        if (Interlocked.CompareExchange(ref _initializedConnectionId, -1, connectionId) == connectionId)
+            ConnectionLost?.Invoke(exception);
         FailPendingRequests(connectionId, exception);
     }
 
@@ -353,7 +366,14 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
 
     private void HandleMessage(JsonElement root, long connectionId)
     {
-        if (!TryReadResponseId(root, out var id)) return;
+        if (!TryReadResponseId(root, out var id))
+        {
+            if (connectionId == Volatile.Read(ref _connectionId) && !root.TryGetProperty("id", out _)
+                && root.TryGetProperty("method", out var method) && method.ValueKind == JsonValueKind.String
+                && root.TryGetProperty("params", out var parameters))
+                NotificationReceived?.Invoke(method.GetString()!, parameters);
+            return;
+        }
         if (!_pending.TryGetValue(id, out var pending) || pending.ConnectionId != connectionId) return;
         var completion = pending.Completion;
         if (root.TryGetProperty("error", out var error))

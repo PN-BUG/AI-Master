@@ -13,6 +13,8 @@ public static class LocalizationService
 
     private static readonly Dictionary<string, string> ZhToEn = new(StringComparer.Ordinal)
     {
+        ["💬 AI聊天室"] = "💬 AI Chat Room",
+        ["和其他设备上的人和 AI 聊天"] = "Chat with people and AI on other devices",
         ["SoftwareToolkit · 工具工作台"] = "SoftwareToolkit · Tool Workspace",
         ["工具工作台"] = "Tool Workspace", ["把工具放在顺手的地方"] = "Keep every tool within reach",
         ["拖入文件即可添加"] = "Drop a file to add it", ["设置与偏好"] = "Settings & preferences",
