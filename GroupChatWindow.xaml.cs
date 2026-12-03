@@ -24,7 +24,7 @@ public partial class GroupChatWindow : Window
     private static readonly string ChatConfigPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIMaster", "room-chat.json");
     private static readonly LocalChatStore LocalRooms = new(Path.Combine(Path.GetDirectoryName(ChatConfigPath)!, "chat-rooms"));
-    private static readonly Regex MentionToken = new(@"(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_-]*)$", RegexOptions.Compiled);
+    private static readonly Regex MentionToken = new(@"(?<![\p{L}\p{N}_@])@([^@\r\n]{0,40})$", RegexOptions.Compiled);
 
     private readonly ObservableCollection<RoomRow> _rows = new();
     private readonly ObservableCollection<MemberRow> _members = new();
@@ -57,6 +57,10 @@ public partial class GroupChatWindow : Window
     private bool _creatingRoom;
     private bool _savingModel;
     private bool _syncingMembers;
+    private byte[]? _memberIdentity;
+    private bool _sharedTeamSettings;
+    private string? _activeTeam;
+    private bool _savingTeam;
     private bool _receivedBacklog;
     private bool _followLatest = true;
     private ScrollViewer? _messageScroller;
@@ -74,10 +78,13 @@ public partial class GroupChatWindow : Window
         LocalChatStore? localRooms = null)
     {
         InitializeComponent();
+        InitializeAgentProgress();
         _messageView = CollectionViewSource.GetDefaultView(_rows);
         _messageView.Filter = item => MatchesSearch((RoomRow)item);
         MessageList.ItemsSource = _messageView;
-        MemberList.ItemsSource = _members;
+        var memberView = CollectionViewSource.GetDefaultView(_members);
+        memberView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(MemberRow.Group)));
+        MemberList.ItemsSource = memberView;
         _configPath = configPath;
         _localRooms = localRooms ?? new LocalChatStore(Path.Combine(Path.GetDirectoryName(configPath)!, "chat-rooms"));
         _createClient = createClient;
@@ -120,6 +127,12 @@ public partial class GroupChatWindow : Window
                 TokenBox.Password = LocalSecretProtection.Unprotect(protectedToken.GetString(), TokenPurpose);
             else if (root.TryGetProperty("token", out var token))
                 TokenBox.Password = token.GetString() ?? string.Empty;
+            if (root.TryGetProperty("protectedMemberIdentity", out var identity) &&
+                LocalSecretProtection.Unprotect(identity.GetString(), TokenPurpose + ".Member") is { Length: > 0 } encoded)
+            {
+                try { _memberIdentity = Convert.FromBase64String(encoded); }
+                catch (FormatException) { }
+            }
             if (root.TryGetProperty("name", out var name)) NameBox.Text = name.GetString() ?? string.Empty;
             var remoteRoom = root.TryGetProperty("room", out var room) && room.GetString() is { Length: > 0 } roomId
                 ? roomId : "main";
@@ -155,6 +168,8 @@ public partial class GroupChatWindow : Window
                 mode = profile.IsLocal ? "local" : "shared",
                 url = _savedRemote?.Url ?? "http://127.0.0.1:8800",
                 protectedToken = LocalSecretProtection.Protect(_savedRemote?.Token, TokenPurpose),
+                protectedMemberIdentity = _memberIdentity is null ? null :
+                    LocalSecretProtection.Protect(Convert.ToBase64String(_memberIdentity), TokenPurpose + ".Member"),
                 name = _savedRemote?.Name,
                 room = _savedRemote?.RoomId,
                 localRoom = _localRoomId,
@@ -172,9 +187,13 @@ public partial class GroupChatWindow : Window
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        SettingsPanel.Visibility = SettingsPanel.Visibility == Visibility.Visible
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        if (SettingsPanel.Visibility == Visibility.Visible) { CloseConnectionSettings(); return; }
+        CloseCollaborationPanel();
+        CloseSearch(restoreFocus: false);
+        SettingsPanel.Visibility = Visibility.Visible;
+        SettingsButton.Tag = "Selected";
+        SetInlineNotice(SettingsNotice, null);
+        UrlBox.Focus();
     }
 
     // -- connection ------------------------------------------------------
@@ -212,20 +231,31 @@ public partial class GroupChatWindow : Window
         var name = NameBox.Text.Trim();
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri)
             || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0
-            || uri.Query.Length > 0 || uri.Fragment.Length > 0 || uri.UserInfo.Length > 0
-            || token.Length == 0)
+            || uri.Query.Length > 0 || uri.UserInfo.Length > 0
+            || !TryReadInviteRoom(uri.Fragment, out var inviteRoom) || token.Length == 0)
         {
             SettingsPanel.Visibility = Visibility.Visible;
             ShowNotice("请输入有效的 HTTP(S) 服务地址和口令。");
             return Task.CompletedTask;
         }
 
-        var url = uri.AbsoluteUri.TrimEnd('/');
-        var roomId = _savedRemote is { } saved && saved.Url.TrimEnd('/') == url ? saved.RoomId : "main";
-        return ConnectAsync(new ChatProfile(url, token, name.Length > 0 ? name : "我", roomId));
+        var url = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+        var roomId = inviteRoom ?? (_savedRemote is { } saved && saved.Url.TrimEnd('/') == url ? saved.RoomId : "main");
+        return ConnectAsync(new ChatProfile(url, token, name.Length > 0 ? name : "我", roomId), fromInvite: inviteRoom is not null);
     }
 
-    private async Task ConnectAsync(ChatProfile requested)
+    private static bool TryReadInviteRoom(string fragment, out string? room)
+    {
+        room = null;
+        if (fragment.Length == 0) return true;
+        if (!fragment.StartsWith("#room=", StringComparison.Ordinal)) return false;
+        var id = Uri.UnescapeDataString(fragment[6..]);
+        if (id.Length is < 1 or > 128 || id.Any(char.IsControl)) return false;
+        room = id;
+        return true;
+    }
+
+    private async Task ConnectAsync(ChatProfile requested, bool fromInvite = false)
     {
         if (_sending || _connecting || _closed) return;
         StopConnection();
@@ -236,14 +266,18 @@ public partial class GroupChatWindow : Window
         ShowNotice();
         SetStatus("正在连接…", 0xF2, 0xB9, 0x5F);
         UpdateActions();
+        CloseCollaborationPanel();
         MemberCount.Text = "连接中…";
         RoomTitle.Text = "正在加入房间";
 
         _rows.Clear();
         _seen.Clear();
         _members.Clear();
+        ClearAgentProgress();
         _lastId = 0;
-        AgentPanel.Visibility = Visibility.Collapsed;
+        SetAgentEditorOpen(false);
+        TeamSettingsPanel.Visibility = Visibility.Collapsed;
+        RoomProjectPanel.Visibility = Visibility.Collapsed;
         var ct = (_connection = new CancellationTokenSource()).Token;
         using var setup = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (!requested.IsLocal) setup.CancelAfter(TimeSpan.FromSeconds(8));
@@ -255,6 +289,7 @@ public partial class GroupChatWindow : Window
             ct.ThrowIfCancellationRequested();
             if (rooms.Count > 0 && rooms.All(room => room.Id != requested.RoomId))
             {
+                if (fromInvite) throw new IOException("邀请链接指向的房间不存在或不可访问");
                 client.Dispose();
                 requested = requested with { RoomId = rooms[0].Id };
                 client = _client = OpenClient(requested);
@@ -270,8 +305,9 @@ public partial class GroupChatWindow : Window
             _joined = true;
             SetStatus(requested.IsLocal ? "本机房间" : "已加入共享房间", 0x47, 0xD7, 0xAC);
             ApplyMembers(state);
+            UpdateCollaborationBadge();
             ApplyRooms(rooms.Count == 0 ? [new RoomInfo(requested.RoomId, RoomTitle.Text, 0, 0)] : rooms);
-            SettingsPanel.Visibility = Visibility.Collapsed;
+            CloseConnectionSettings(restoreFocus: false);
             SaveConfig();
             _membersTimer.Start();
             _ = StreamLoopAsync(client, ct);
@@ -285,6 +321,7 @@ public partial class GroupChatWindow : Window
             SettingsPanel.Visibility = Visibility.Visible;
             var detail = setup.IsCancellationRequested ? "共享服务响应超时" : ex.Message;
             SetStatus("连接失败：" + detail, 0xF0, 0x6B, 0x78);
+            SetInlineNotice(SettingsNotice, detail);
         }
         finally
         {
@@ -293,9 +330,26 @@ public partial class GroupChatWindow : Window
         }
     }
 
-    private IRoomChatClient OpenClient(ChatProfile profile) => profile.IsLocal
-        ? _localRooms.Open(profile.RoomId)
-        : _createClient(profile.Url, profile.Token, profile.RoomId);
+    private async void CopyInvite_Click(object sender, RoutedEventArgs e)
+    {
+        if (_profile is not { IsLocal: false } profile || !_joined || _connection is not { } connection) return;
+        await CopyChatTextAsync($"{profile.Url}#room={Uri.EscapeDataString(profile.RoomId)}",
+            "已复制房间邀请。请将口令另行发给受邀者。", connection.Token);
+    }
+
+    private IRoomChatClient OpenClient(ChatProfile profile)
+    {
+        if (profile.IsLocal) return _localRooms.Open(profile.RoomId);
+        var client = _createClient(profile.Url, profile.Token, profile.RoomId);
+        if (client is RoomChatClient shared)
+        {
+            _memberIdentity ??= RandomNumberGenerator.GetBytes(32);
+            var origin = new Uri(profile.Url).GetLeftPart(UriPartial.Authority);
+            var key = HMACSHA256.HashData(_memberIdentity, System.Text.Encoding.UTF8.GetBytes(origin));
+            shared.IdentifyMember(Convert.ToHexString(key));
+        }
+        return client;
+    }
 
     private void SwitchDraft(ChatProfile profile)
     {
@@ -317,8 +371,14 @@ public partial class GroupChatWindow : Window
         _switchingRooms = true;
         try
         {
-            RoomBox.ItemsSource = rooms;
-            RoomBox.SelectedItem = rooms.FirstOrDefault(r => r.Id == _roomId);
+            var items = rooms.Select(room => new RoomNavigationItem(room.Id, room.Name,
+                _profile is { } profile && room.Id != _roomId &&
+                _drafts.TryGetValue(profile with { RoomId = room.Id }, out var draft) &&
+                (!string.IsNullOrWhiteSpace(draft.Text) || draft.Attachments.Count > 0)
+                    ? Visibility.Visible : Visibility.Collapsed)).ToList();
+            RoomBox.ItemsSource = items;
+            RoomBox.SelectedItem = items.FirstOrDefault(room => room.Id == _roomId);
+            if (RoomBox.SelectedItem is { } selected) RoomBox.ScrollIntoView(selected);
         }
         finally
         {
@@ -329,7 +389,7 @@ public partial class GroupChatWindow : Window
     private void Room_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_switchingRooms) return;
-        if (RoomBox.SelectedItem is not RoomInfo room || room.Id == _roomId) return;
+        if (RoomBox.SelectedItem is not RoomNavigationItem room || room.Id == _roomId) return;
         if (_profile is { } profile) _ = ConnectAsync(profile with { RoomId = room.Id });
     }
 
@@ -364,7 +424,7 @@ public partial class GroupChatWindow : Window
         var name = NewRoomBox.Text.Trim();
         if (name.Length == 0)
         {
-            ShowNotice("请输入新房间名称。");
+            SetInlineNotice(NewRoomNotice, "请输入新房间名称。");
             NewRoomBox.Focus();
             return;
         }
@@ -373,7 +433,7 @@ public partial class GroupChatWindow : Window
 
         var ct = connection.Token;
         _creatingRoom = true;
-        ShowNotice();
+        SetInlineNotice(NewRoomNotice, null);
         UpdateActions();
         try
         {
@@ -381,15 +441,16 @@ public partial class GroupChatWindow : Window
             if (ct.IsCancellationRequested) return;
             if (created is null)
             {
-                ShowNotice("新建房间失败，请重试。");
+                SetInlineNotice(NewRoomNotice, "新建房间失败，请重试。");
                 return;
             }
-            NewRoomBox.Clear();
+            CloseNewRoom();
             await ConnectAsync(profile with { RoomId = created.Id });
+            if (_joined) InputBox.Focus();
         }
         catch (Exception ex) when (IsRequestError(ex))
         {
-            if (!ct.IsCancellationRequested) ShowNotice("新建房间失败，请重试。");
+            if (!ct.IsCancellationRequested) SetInlineNotice(NewRoomNotice, "新建房间失败，请重试。");
         }
         finally
         {
@@ -433,15 +494,35 @@ public partial class GroupChatWindow : Window
     private void ApplyMembers(RoomState state)
     {
         var selected = MemberList.SelectedItem as MemberRow;
-        var rows = state.Members
-            .OrderByDescending(m => m.Online)
-            .ThenByDescending(m => m.Kind == "human")
-            .ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(ToMemberRow)
+        var owners = state.Members.Where(m => m.Kind == "human")
+            .ToLookup(m => m.Name, StringComparer.OrdinalIgnoreCase);
+        _activeTeam = owners[_me].FirstOrDefault()?.Team;
+        _sharedTeamSettings = state.CanManageTeam;
+        var teams = state.Members.Where(m => m.Owner is not null).Select(m => m.Owner!)
+            .Concat(owners.SelectMany(group => group).Where(m => !string.IsNullOrWhiteSpace(m.Team)).Select(m => m.Name))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var providers = _client is LocalChatRoom room
+            ? room.Store.Agents(room.Id).ToDictionary(agent => agent.Name, agent => agent.Provider, StringComparer.OrdinalIgnoreCase)
+            : null;
+        var rows = state.Members.Select(member =>
+            {
+                var owner = member.Owner ?? (member.Kind == "human" && teams.Contains(member.Name) ? member.Name : null);
+                var ownTeam = string.Equals(owner, _me, StringComparison.OrdinalIgnoreCase);
+                var title = owner is null ? null : owners[owner].FirstOrDefault()?.Team;
+                var group = ownTeam ? (string.IsNullOrWhiteSpace(title) ? "我的团队" : $"我的团队 · {title}")
+                    : owner is null ? "其他成员" : string.IsNullOrWhiteSpace(title) ? $"{owner} 的团队" : $"{title} · {owner}";
+                return ToMemberRow(member, group, ownTeam ? 0 : owner is null ? 2 : 1,
+                    providers?.GetValueOrDefault(member.Name));
+            })
+            .OrderBy(row => row.GroupOrder)
+            .ThenBy(row => row.Group, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(row => row.IsAi)
+            .ThenByDescending(row => row.IsOnline)
+            .ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
-        if (!_members.Select(row => (row.Name, row.Model, row.StatusText, row.IsAi))
-            .SequenceEqual(rows.Select(row => (row.Name, row.Model, row.StatusText, row.IsAi))))
+        if (!_members.Select(row => (row.Name, row.Model, row.StatusText, row.IsAi, row.Group, row.CanConfigure, row.InTeam, row.RepliesEnabled, row.AvatarKind))
+            .SequenceEqual(rows.Select(row => (row.Name, row.Model, row.StatusText, row.IsAi, row.Group, row.CanConfigure, row.InTeam, row.RepliesEnabled, row.AvatarKind))))
         {
             _syncingMembers = true;
             try
@@ -455,15 +536,19 @@ public partial class GroupChatWindow : Window
                 _syncingMembers = false;
             }
             var current = MemberList.SelectedItem as MemberRow;
-            if (current?.Name != selected?.Name || ModelBox.Text == selected?.Model)
+            if (current?.Name != selected?.Name || (ModelBox.Text == selected?.Model
+                    && RemoteAgentEnabled.IsChecked == selected?.RepliesEnabled
+                    && RemoteAgentInTeam.IsChecked == selected?.InTeam))
                 UpdateModelEditor();
         }
 
-        MemberCount.Text = $"{rows.Count(r => r.IsOnline)} 人在线 / 共 {rows.Count}";
+        MemberCount.Text = $"{rows.Count(r => r.IsOnline)}/{rows.Count} 在线";
+        UpdateActions();
     }
 
-    private MemberRow ToMemberRow(RoomMember member)
+    private MemberRow ToMemberRow(RoomMember member, string group, int groupOrder, string? provider)
     {
+        var (avatarKind, avatarLabel) = GetMemberAvatar(member, provider);
         var status = member.Status switch
         {
             "busy" => "忙碌",
@@ -482,15 +567,56 @@ public partial class GroupChatWindow : Window
         return new MemberRow
         {
             Name = member.Name,
+            AvatarKind = avatarKind,
+            AvatarLabel = avatarLabel,
             IsOnline = member.Online,
             IsAi = member.Kind != "human",
             Model = member.Model ?? string.Empty,
             ModelLabel = string.IsNullOrWhiteSpace(member.Model) ? "未设置模型" : member.Model!,
-            ModelVisibility = member.Kind == "human" ? Visibility.Collapsed : Visibility.Visible,
+            ModelVisibility = member.Kind == "human" || member.Model == member.Name
+                ? Visibility.Collapsed : Visibility.Visible,
             KindLabel = member.Kind == "human" ? "人" : "AI",
-            StatusText = member.Online ? status : "离线",
+            StatusText = !member.Enabled ? "已暂停" : member.Online ? status : "离线",
+            Group = group,
+            GroupOrder = groupOrder,
+            CanConfigure = member.CanConfigure,
+            InTeam = member.Owner is not null,
+            RepliesEnabled = member.Enabled,
+            MentionVisibility = string.Equals(member.Name, _me, StringComparison.OrdinalIgnoreCase)
+                ? Visibility.Collapsed : Visibility.Visible,
             Dot = new SolidColorBrush(dot),
         };
+    }
+
+    private static (string Kind, string Label) GetMemberAvatar(RoomMember member, string? provider)
+    {
+        var name = member.Name.Trim();
+        if (member.Kind != "human")
+        {
+            // Shared rooms may only report the member name and model.
+            if (provider is null)
+            {
+                var alias = name.ToLowerInvariant();
+                var model = member.Model?.Trim().ToLowerInvariant() ?? string.Empty;
+                provider = alias == "dsh" || alias.StartsWith("deepseek harness", StringComparison.Ordinal)
+                    ? "deepseek-harness"
+                    : alias.StartsWith("deepseek", StringComparison.Ordinal) || model.StartsWith("deepseek", StringComparison.Ordinal)
+                        ? "deepseek"
+                        : alias is "gpt" or "codex" || model.StartsWith("gpt-", StringComparison.Ordinal)
+                            ? "codex"
+                            : null;
+            }
+
+            switch (provider)
+            {
+                case "codex": return ("codex", name.Equals("gpt", StringComparison.OrdinalIgnoreCase) ? "GPT" : "CX");
+                case "deepseek-harness": return ("deepseek-harness", "DSH");
+                case "deepseek": return ("deepseek", "DS");
+            }
+        }
+
+        return (string.Empty, name.Length == 0 ? "?" :
+            System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant());
     }
 
     private void MemberList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -502,7 +628,10 @@ public partial class GroupChatWindow : Window
     {
         var selected = MemberList.SelectedItem as MemberRow;
         var editable = selected is { IsAi: true };
-        ModelBox.Text = selected?.Model ?? string.Empty;
+        SetModelChoices(ModelBox, _members.Where(member => member.IsAi)
+            .Select(member => RoomModelOption.Named(member.Model)), selected?.Model ?? string.Empty, "未设置模型");
+        RemoteAgentEnabled.IsChecked = selected?.RepliesEnabled == true;
+        RemoteAgentInTeam.IsChecked = selected?.InTeam == true;
         ModelHint.Text = selected is null
             ? "选中一个 AI 设置模型"
             : editable ? $"为「{selected.Name}」指定模型" : $"已选中「{selected.Name}」";
@@ -514,13 +643,40 @@ public partial class GroupChatWindow : Window
         if (e.OriginalSource is not DependencyObject source
             || ItemsControl.ContainerFromElement(MemberList, source) is not ListBoxItem { Content: MemberRow member }
             || string.Equals(member.Name, _me, StringComparison.OrdinalIgnoreCase)) return;
+        InsertMention(member.Name);
+    }
+
+    private void MentionMessageSender_Click(object sender, RoutedEventArgs e)
+    {
+        if (GetContextMessage(sender) is { } row && !row.IsMine
+            && _members.Any(member => string.Equals(member.Name, row.Name, StringComparison.OrdinalIgnoreCase)))
+            InsertMention(row.Name);
+    }
+
+    private void ComposeMention_Click(object sender, RoutedEventArgs e) => InsertMention(null);
+
+    private void MentionMember_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: MemberRow member }) InsertMention(member.Name);
+    }
+
+    private void InsertMention(string? name)
+    {
+        if (CollaborationPanel.Visibility == Visibility.Visible) CloseCollaborationPanel();
         var start = InputBox.SelectionStart;
         var text = InputBox.Text;
         var separator = start > 0 && !char.IsWhiteSpace(text[start - 1]) ? " " : string.Empty;
-        var mention = $"{separator}@{member.Name} ";
-        if (text.Length - InputBox.SelectionLength + mention.Length > InputBox.MaxLength) return;
-        InputBox.Text = text.Remove(start, InputBox.SelectionLength).Insert(start, mention);
-        InputBox.CaretIndex = start + mention.Length;
+        var mention = name is null ? separator + "@" : $"{separator}@{name} ";
+        ReplaceMention(start, InputBox.SelectionLength, mention);
+        if (name is null) UpdateMentionPopup();
+    }
+
+    private void ReplaceMention(int start, int length, string replacement)
+    {
+        var text = InputBox.Text;
+        if (text.Length - length + replacement.Length > InputBox.MaxLength) return;
+        InputBox.Text = text.Remove(start, length).Insert(start, replacement);
+        InputBox.CaretIndex = start + replacement.Length;
         InputBox.Focus();
         MentionPopup.IsOpen = false;
     }
@@ -532,13 +688,17 @@ public partial class GroupChatWindow : Window
 
         var ct = connection.Token;
         var model = ModelBox.Text.Trim();
+        if (model.Length > 80) { ShowNotice("模型 ID 不能超过 80 个字符。"); return; }
         _savingModel = true;
         UpdateActions();
         try
         {
-            var ok = await client.SetModelAsync(selected.Name, model, ct);
+            var ok = client is RoomChatClient shared && _sharedTeamSettings
+                ? await shared.ConfigureAgentAsync(selected.Name, model, RemoteAgentEnabled.IsChecked == true,
+                    RemoteAgentInTeam.IsChecked == true, ct)
+                : await client.SetModelAsync(selected.Name, model, ct);
             if (ct.IsCancellationRequested) return;
-            ShowNotice(ok ? $"已为 {selected.Name} 保存模型" : "模型保存失败，请重试。");
+            ShowNotice(ok ? $"已保存 {selected.Name} 的 AI 设置。" : "AI 设置保存失败，请重试。");
             if (ok) await RefreshMembersAsync();
         }
         catch (Exception ex) when (IsRequestError(ex))
@@ -549,6 +709,79 @@ public partial class GroupChatWindow : Window
         {
             _savingModel = false;
             UpdateActions();
+        }
+    }
+
+    private void TeamSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TeamSettingsButton.IsEnabled) return;
+        if (TeamSettingsPanel.Visibility == Visibility.Visible)
+        {
+            TeamSettingsPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        TeamNameBox.Text = _activeTeam ?? string.Empty;
+        TeamSettingsPanel.Visibility = Visibility.Visible;
+        TeamNameBox.Focus();
+    }
+
+    private async void SaveTeam_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TeamSettingsButton.IsEnabled || _connection is not { } connection) return;
+        var ct = connection.Token;
+        var name = TeamNameBox.Text.Trim();
+        _savingTeam = true;
+        UpdateActions();
+        try
+        {
+            if (_client is LocalChatRoom room)
+            {
+                room.Store.SetTeam(room.Id, _me, name.Length == 0 ? null : name);
+                ApplyMembers(room.Store.State(room.Id));
+            }
+            else if (_client is RoomChatClient shared)
+            {
+                if (!await shared.SetTeamAsync(_me, name, ct)) throw new IOException("共享服务拒绝保存团队名称。");
+                var state = await shared.GetStateAsync(ct);
+                if (state is not null && !ct.IsCancellationRequested) ApplyMembers(state);
+            }
+            if (ct.IsCancellationRequested) return;
+            TeamSettingsPanel.Visibility = Visibility.Collapsed;
+            ShowNotice("已保存团队名称。");
+        }
+        catch (Exception ex) when (IsRequestError(ex))
+        {
+            if (!ct.IsCancellationRequested) ShowNotice(ex.Message);
+        }
+        finally
+        {
+            _savingTeam = false;
+            if (!_closed) UpdateActions();
+        }
+    }
+
+    private async void CopyAgentTicket_Click(object sender, RoutedEventArgs e)
+    {
+        if (_client is not RoomChatClient shared || _connection is not { } connection || !TeamSettingsButton.IsEnabled)
+            return;
+        var ct = connection.Token;
+        _savingTeam = true;
+        UpdateActions();
+        try
+        {
+            var ticket = await shared.CreateAgentTicketAsync(_me, ct);
+            if (ct.IsCancellationRequested) return;
+            if (string.IsNullOrWhiteSpace(ticket)) throw new IOException("共享服务未生成 AI 接入码。");
+            await CopyChatTextAsync(ticket, "已复制 AI 接入码，限当前房间使用一次，15 分钟内有效。", ct);
+        }
+        catch (Exception ex) when (IsRequestError(ex))
+        {
+            if (!ct.IsCancellationRequested) ShowNotice("无法生成或复制 AI 接入码，请重试。");
+        }
+        finally
+        {
+            _savingTeam = false;
+            if (!_closed) UpdateActions();
         }
     }
 
@@ -711,18 +944,22 @@ public partial class GroupChatWindow : Window
 
     private void OpenSearch()
     {
+        CloseCollaborationPanel();
+        CloseConnectionSettings(restoreFocus: false);
         SearchPanel.Visibility = Visibility.Visible;
+        SearchButton.Tag = "Selected";
         SearchBox.Focus();
         SearchBox.SelectAll();
     }
 
     private void CloseSearch_Click(object sender, RoutedEventArgs e) => CloseSearch();
 
-    private void CloseSearch()
+    private void CloseSearch(bool restoreFocus = true)
     {
         SearchPanel.Visibility = Visibility.Collapsed;
+        SearchButton.Tag = null;
         SearchBox.Clear();
-        InputBox.Focus();
+        if (restoreFocus) InputBox.Focus();
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -736,16 +973,36 @@ public partial class GroupChatWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        if (AgentPanel.Visibility == Visibility.Visible)
         {
-            e.Handled = true;
-            OpenSearch();
+            if (e.Key == Key.Escape && !AgentProviderBox.IsDropDownOpen &&
+                !AgentRuntimeModel.IsDropDownOpen && !AgentSessionBox.IsDropDownOpen)
+            {
+                e.Handled = true;
+                CloseAgentEditor_Click(sender, e);
+            }
+            return;
         }
-        else if (e.Key == Key.Escape && SearchBox.IsKeyboardFocusWithin)
+        if (Keyboard.Modifiers == ModifierKeys.Control)
         {
+            switch (e.Key)
+            {
+                case Key.F: OpenSearch(); break;
+                case Key.K: RevealRooms(); break;
+                case Key.N: OpenNewRoom(); break;
+                default: return;
+            }
             e.Handled = true;
-            CloseSearch();
+            return;
         }
+        if (e.Key != Key.Escape || MentionPopup.IsOpen || PresenceBox.IsDropDownOpen || ModelBox.IsDropDownOpen ||
+            CollaborationList.IsDropDownOpen || CollaborationPlanner.IsDropDownOpen || CollaborationWorker.IsDropDownOpen) return;
+        if (NewRoomForm.IsKeyboardFocusWithin) CloseNewRoom(restoreFocus: true);
+        else if (SearchPanel.Visibility == Visibility.Visible) CloseSearch();
+        else if (SettingsPanel.Visibility == Visibility.Visible) CloseConnectionSettings();
+        else if (CollaborationPanel.Visibility == Visibility.Visible) ShowConversation_Click(sender, e);
+        else return;
+        e.Handled = true;
     }
 
     private void MessageList_ScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -786,23 +1043,31 @@ public partial class GroupChatWindow : Window
         LatestButton.Content = _unread > 0 ? $"{_unread} 条新消息 ↓" : "回到最新 ↓";
     }
 
-    private void CopyMessage_Click(object sender, RoutedEventArgs e)
+    private static RoomRow? GetContextMessage(object sender) =>
+        sender is MenuItem item && ItemsControl.ItemsControlFromItemContainer(item) is ContextMenu
+            { PlacementTarget: FrameworkElement { DataContext: RoomRow row } } ? row : null;
+
+    private async void CopyMessage_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem item
-            || ItemsControl.ItemsControlFromItemContainer(item) is not ContextMenu
-                { PlacementTarget: FrameworkElement { DataContext: RoomRow row } })
-            return;
+        if (GetContextMessage(sender) is not { } row) return;
         var text = row.Text.Length > 0 ? row.Text : row.ImageUrl;
-        if (string.IsNullOrEmpty(text)) return;
+        if (!string.IsNullOrEmpty(text))
+            await CopyChatTextAsync(text, "已复制到剪贴板。", _windowLifetime.Token);
+    }
+
+    private async Task CopyChatTextAsync(string text, string success, CancellationToken ct)
+    {
+        var owner = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         try
         {
-            Clipboard.SetText(text);
-            ShowNotice("已复制到剪贴板");
+            // Let the context menu finish closing before attempting to take clipboard ownership.
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            var copied = await WindowsClipboardText.CopyWithRetryAsync(text,
+                value => WindowsClipboardText.TryWrite(owner, value), ct);
+            if (!ct.IsCancellationRequested)
+                ShowNotice(copied ? success : "剪贴板仍被占用，请稍后重试。");
         }
-        catch (System.Runtime.InteropServices.ExternalException)
-        {
-            ShowNotice("无法访问剪贴板，请重试。");
-        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
     // -- mention completion ----------------------------------------------
@@ -859,13 +1124,7 @@ public partial class GroupChatWindow : Window
         if (MentionList.SelectedItem is not MemberRow member) return;
         if (CurrentMentionToken(out var start) is null) return;
 
-        var caret = InputBox.CaretIndex;
-        var text = InputBox.Text;
-        var replacement = "@" + member.Name + " ";
-        InputBox.Text = text[..start] + replacement + text[caret..];
-        InputBox.CaretIndex = start + replacement.Length;
-        MentionPopup.IsOpen = false;
-        InputBox.Focus();
+        ReplaceMention(start, InputBox.CaretIndex - start, $"@{member.Name} ");
     }
 
     private void MentionList_Click(object sender, MouseButtonEventArgs e) => AcceptMention();
@@ -1015,8 +1274,11 @@ public partial class GroupChatWindow : Window
 
     private void ShowNotice(string? text = null)
     {
-        ComposerNotice.Text = text ?? string.Empty;
-        ComposerNotice.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        var target = AgentPanel.Visibility == Visibility.Visible ? AgentEditorNotice
+            : SettingsPanel.Visibility == Visibility.Visible ? SettingsNotice
+            : CollaborationPanel.Visibility == Visibility.Visible ? CollaborationNotice : ComposerNotice;
+        if (ReferenceEquals(target, CollaborationNotice)) target.Text = text ?? string.Empty;
+        else SetInlineNotice(target, text);
     }
 
     private void UpdateActions()
@@ -1028,17 +1290,32 @@ public partial class GroupChatWindow : Window
         SendButton.Content = _sending ? "发送中…" : "发送";
         ConnectButton.IsEnabled = idle;
         LocalRoomButton.IsEnabled = idle;
+        CopyInviteButton.IsEnabled = _joined && idle && _profile is { IsLocal: false };
+        CopyInviteButton.Visibility = _profile is { IsLocal: false } ? Visibility.Visible : Visibility.Collapsed;
         RoomBox.IsEnabled = _joined && idle;
         RefreshRoomsButton.IsEnabled = RoomBox.IsEnabled;
-        CreateRoomButton.IsEnabled = RoomBox.IsEnabled;
+        RefreshRoomsButton.Visibility = CopyInviteButton.Visibility;
+        UpdateRoomCreationActions();
         AttachmentButton.IsEnabled = _joined && idle;
+        ComposeMentionButton.IsEnabled = _joined && idle && _members.Any(member =>
+            !string.Equals(member.Name, _me, StringComparison.OrdinalIgnoreCase));
         AttachmentPanel.IsEnabled = _joined && idle;
         AttachmentPanel.Visibility = hasAttachment ? Visibility.Visible : Visibility.Collapsed;
         AttachmentPanel.ItemsSource = _draft.Attachments;
         AddAiButton.IsEnabled = _joined && idle;
-        AddAiButton.Content = _client is LocalChatRoom ? "添加 Agent" : "查看接入方式";
-        ModelPanel.Visibility = _client is LocalChatRoom ? Visibility.Collapsed : Visibility.Visible;
-        ModelBox.IsEnabled = _ready && _client is not LocalChatRoom && MemberList.SelectedItem is MemberRow { IsAi: true };
+        if (CollaborationButton is not null) CollaborationButton.IsEnabled = _joined && _client is LocalChatRoom;
+        TeamSettingsButton.IsEnabled = _joined && idle && !_savingTeam &&
+            (_client is LocalChatRoom || _client is RoomChatClient && _sharedTeamSettings);
+        CopyAgentTicketButton.Visibility = _sharedTeamSettings ? Visibility.Visible : Visibility.Collapsed;
+        CopyAgentTicketButton.IsEnabled = TeamSettingsButton.IsEnabled;
+        AddAiButton.Content = _client is LocalChatRoom ? "+ Agent" : _sharedTeamSettings ? "邀请 AI" : "查看接入方式";
+        var selected = MemberList.SelectedItem as MemberRow;
+        var remoteEditable = selected is { IsAi: true } && (!_sharedTeamSettings || selected.CanConfigure);
+        ModelPanel.Visibility = _client is RoomChatClient && remoteEditable ? Visibility.Visible : Visibility.Collapsed;
+        ModelBox.IsEnabled = _ready && _client is RoomChatClient && remoteEditable;
+        RemoteAgentOptions.Visibility = _sharedTeamSettings && remoteEditable ? Visibility.Visible : Visibility.Collapsed;
+        RemoteAgentOptions.IsEnabled = ModelBox.IsEnabled && !_savingModel;
+        SaveModelButton.Content = _sharedTeamSettings ? "保存 AI 设置" : "保存模型";
         SaveModelButton.IsEnabled = ModelBox.IsEnabled && !_savingModel;
         UpdateAgentActions();
         UpdateTimeline();
@@ -1055,6 +1332,8 @@ public partial class GroupChatWindow : Window
         _joined = false;
         _ready = false;
         _syncedPresence = null;
+        _sharedTeamSettings = false;
+        _activeTeam = null;
         _connection?.Cancel();
         _connection?.Dispose();
         _connection = null;
@@ -1066,6 +1345,8 @@ public partial class GroupChatWindow : Window
     private void Window_Closed(object? sender, EventArgs e)
     {
         _closed = true;
+        _agentProgressTimer.Stop();
+        ClearAgentProgress();
         LocalizationService.LanguageChanged -= UpdateChatTitle;
         StopConnection();
         _windowLifetime.Cancel();
@@ -1086,6 +1367,8 @@ public partial class GroupChatWindow : Window
         public ObservableCollection<DraftAttachment> Attachments { get; } = new();
     }
 
+    internal sealed record RoomNavigationItem(string Id, string Name, Visibility DraftVisibility);
+
     internal sealed class MemberRow
     {
         public string Name { get; init; } = string.Empty;
@@ -1095,6 +1378,14 @@ public partial class GroupChatWindow : Window
         public string ModelLabel { get; init; } = string.Empty;
         public Visibility ModelVisibility { get; init; } = Visibility.Collapsed;
         public string KindLabel { get; init; } = string.Empty;
+        public string AvatarKind { get; init; } = string.Empty;
+        public string AvatarLabel { get; init; } = string.Empty;
+        public string Group { get; init; } = string.Empty;
+        public int GroupOrder { get; init; }
+        public bool CanConfigure { get; init; }
+        public bool InTeam { get; init; }
+        public bool RepliesEnabled { get; init; }
+        public Visibility MentionVisibility { get; init; }
         public string StatusText { get; init; } = string.Empty;
         public Brush Dot { get; init; } = Brushes.Gray;
     }
@@ -1115,6 +1406,7 @@ public partial class GroupChatWindow : Window
         public Brush NameBrush { get; init; } = Brushes.White;
         public bool Highlight { get; init; }
         public bool IsMine { get; init; }
+        public Visibility MentionSenderVisibility => IsMine ? Visibility.Collapsed : Visibility.Visible;
         public string ModelBadge { get; init; } = string.Empty;
         public Visibility ModelBadgeVisibility { get; init; } = Visibility.Collapsed;
         public Visibility MentionVisibility { get; init; } = Visibility.Collapsed;

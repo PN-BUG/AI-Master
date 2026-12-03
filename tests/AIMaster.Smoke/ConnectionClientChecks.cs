@@ -216,7 +216,7 @@ internal static partial class Program
         var directory = Environment.GetEnvironmentVariable(ConnectionFixtureEnvironment);
         if (args.Length == 0 || args[0] != "app-server" || string.IsNullOrWhiteSpace(directory)) return false;
         var mode = File.ReadAllText(Path.Combine(directory, "mode"));
-        if (mode == "chat-room") Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        if (mode is "chat-room" or "chat-interrupt") Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var processId = Environment.ProcessId;
         File.WriteAllText(Path.Combine(directory, processId + ".started"), "started");
         var launch = Directory.GetFiles(directory, "*.started").Length;
@@ -268,10 +268,13 @@ internal static partial class Program
                         }
                     }};
                 }
-                if (mode == "chat-room")
+                if (mode is "chat-room" or "chat-interrupt")
                 {
                     response["result"] = method switch
                     {
+                        "model/list" when root.GetProperty("params").TryGetProperty("cursor", out var cursor)
+                            && cursor.GetString() == "next" => JsonNode.Parse("""{"data":[{"model":"codex-b","displayName":"Codex B"}]}"""),
+                        "model/list" => JsonNode.Parse("""{"data":[{"id":"selection-a","model":"codex-a","displayName":"Codex A"},{"model":"hidden","hidden":true}],"nextCursor":"next"}"""),
                         "thread/list" => JsonNode.Parse("""{"data":[{"id":"source-1","name":"已有会话","cwd":"G:/fixture"}]}"""),
                         "thread/start" => JsonNode.Parse("""{"thread":{"id":"room-native-1"},"model":"fixture-model"}"""),
                         "thread/fork" => JsonNode.Parse("""{"thread":{"id":"room-fork-1"},"model":"fixture-model"}"""),
@@ -284,7 +287,12 @@ internal static partial class Program
                         _ => response["result"]?.DeepClone()
                     };
                     if (method == "turn/start")
+                    {
                         File.WriteAllText(Path.Combine(directory, "chat-turn.json"), root.GetProperty("params").GetRawText());
+                        if (mode == "chat-interrupt") Thread.Sleep(650);
+                    }
+                    if (method == "turn/interrupt" && mode == "chat-interrupt")
+                        File.WriteAllText(Path.Combine(directory, "chat-interrupt.json"), root.GetProperty("params").GetRawText());
                 }
             }
             Console.WriteLine(response.ToJsonString());

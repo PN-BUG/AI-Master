@@ -67,6 +67,7 @@ internal sealed class AiManagerRuntime : IAsyncDisposable
     }
 
     internal CodexAppServerClient Client { get; } = new();
+    internal CodexAppServerClient RoomClient { get; } = new(preferSharedDaemon: true);
     internal object CacheSync { get; } = new();
     internal ConcurrentDictionary<string, AiManagerService.RolloutCursor> RolloutCursors { get; } =
         new(StringComparer.OrdinalIgnoreCase);
@@ -196,6 +197,7 @@ internal sealed class AiManagerRuntime : IAsyncDisposable
             if (_desktopClient is not null) await _desktopClient.DisposeAsync().ConfigureAwait(false);
             DesktopTasks.Clear();
             await Client.DisposeAsync().ConfigureAwait(false);
+            await RoomClient.DisposeAsync().ConfigureAwait(false);
         }
         finally
         {

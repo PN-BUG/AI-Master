@@ -6,7 +6,8 @@ using System.Text.Json.Serialization;
 
 namespace AIMaster.Services;
 
-internal sealed record RoomMember(string Name, string Kind, long SeenAt, string? Status, bool Online, string? Model);
+internal sealed record RoomMember(string Name, string Kind, long SeenAt, string? Status, bool Online, string? Model,
+    string? Team = null, string? Owner = null, bool Enabled = true, bool CanConfigure = false);
 
 internal sealed record RoomAttachment(string Name, long Size, string Location, bool IsImage)
 {
@@ -17,7 +18,7 @@ internal sealed record RoomAttachment(string Name, long Size, string Location, b
 internal sealed record RoomMessage(long Id, string From, string Text, List<string> Mentions, long At,
     string? Image, string? Model, List<RoomAttachment>? Attachments = null);
 
-internal sealed record RoomState(string Room, string Id, long LastId, List<RoomMember> Members);
+internal sealed record RoomState(string Room, string Id, long LastId, List<RoomMember> Members, bool CanManageTeam = false);
 
 internal sealed record RoomInfo(string Id, string Name, long Members, long LastId);
 
@@ -57,12 +58,36 @@ internal sealed class RoomChatClient : IRoomChatClient
     {
         _base = (baseUrl ?? string.Empty).Trim().TrimEnd('/');
         _room = string.IsNullOrWhiteSpace(room) ? "main" : room;
-        _http = handler is null ? new HttpClient() : new HttpClient(handler);
+        _http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false });
         _http.Timeout = TimeSpan.FromSeconds(30);
         _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Room-Token", token);
     }
 
     public bool SupportsFiles => false;
+
+    internal void IdentifyMember(string key) => _http.DefaultRequestHeaders.Add("X-Room-Member-Key", key);
+
+    internal async Task<bool> SetTeamAsync(string name, string? team, CancellationToken ct)
+    {
+        using var response = await _http.PostAsJsonAsync(Url("/team"), new { name, team }, JsonOptions, ct);
+        return response.IsSuccessStatusCode;
+    }
+
+    internal async Task<bool> ConfigureAgentAsync(string name, string model, bool enabled, bool inTeam, CancellationToken ct)
+    {
+        using var response = await _http.PostAsJsonAsync(Url("/agent-config"),
+            new { name, model, enabled, inTeam }, JsonOptions, ct);
+        return response.IsSuccessStatusCode;
+    }
+
+    internal async Task<string?> CreateAgentTicketAsync(string name, CancellationToken ct)
+    {
+        using var response = await _http.PostAsJsonAsync(Url("/agent-ticket"), new { name }, JsonOptions, ct);
+        if (!response.IsSuccessStatusCode) return null;
+        return (await response.Content.ReadFromJsonAsync<AgentTicket>(JsonOptions, ct))?.Ticket;
+    }
+
+    private sealed record AgentTicket(string Ticket);
 
     private string Url(string path)
     {

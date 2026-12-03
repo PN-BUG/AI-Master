@@ -24,6 +24,7 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Func<ProcessStartInfo>? _startInfoFactory;
+    private readonly bool _preferSharedDaemon;
     private Process? _process;
     private StreamWriter? _input;
     private Task? _readerTask;
@@ -34,8 +35,13 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
     internal event Action<string, JsonElement>? NotificationReceived;
     internal event Action<Exception>? ConnectionLost;
 
-    internal CodexAppServerClient(Func<ProcessStartInfo>? startInfoFactory = null) =>
+    internal CodexAppServerClient(Func<ProcessStartInfo>? startInfoFactory = null, bool preferSharedDaemon = false)
+    {
         _startInfoFactory = startInfoFactory;
+        _preferSharedDaemon = preferSharedDaemon;
+    }
+
+    internal bool UsingSharedDaemon { get; private set; }
 
     public bool IsConnected => Volatile.Read(ref _initializedConnectionId) == Volatile.Read(ref _connectionId) &&
                                IsTransportAvailable;
@@ -64,9 +70,34 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
         try
         {
             if (IsConnected) return (Volatile.Read(ref _connectionId), _input!);
-            CloseTransport();
-            linked.Token.ThrowIfCancellationRequested();
-            var info = _startInfoFactory?.Invoke() ?? CreateAppServerStartInfo();
+            if (_preferSharedDaemon && _startInfoFactory is null)
+            {
+                try
+                {
+                    var transport = await StartTransportAsync(CreateAppServerStartInfo(sharedDaemon: true),
+                        linked.Token, TimeSpan.FromSeconds(4));
+                    UsingSharedDaemon = true;
+                    return transport;
+                }
+                catch (Exception ex) when (!linked.IsCancellationRequested &&
+                    ex is IOException or TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    Debug.WriteLine("[CodexAppServer] Shared daemon unavailable.");
+                }
+            }
+            return await StartTransportAsync(_startInfoFactory?.Invoke() ?? CreateAppServerStartInfo(),
+                linked.Token, TimeSpan.FromSeconds(60));
+        }
+        finally { _connectLock.Release(); }
+    }
+
+    private async Task<(long ConnectionId, StreamWriter Input)> StartTransportAsync(ProcessStartInfo info,
+        CancellationToken ct, TimeSpan initializeTimeout)
+    {
+        CloseTransport();
+        ct.ThrowIfCancellationRequested();
+        try
+        {
             info.UseShellExecute = false;
             info.RedirectStandardInput = true;
             info.RedirectStandardOutput = true;
@@ -83,48 +114,68 @@ internal sealed class CodexAppServerClient : IAsyncDisposable
             _input = _process.StandardInput;
             var connectionId = Volatile.Read(ref _connectionId);
             _readerTask = ReadLoopAsync(_process.StandardOutput, connectionId, _lifetime.Token);
-            try
+            await SendRequestAsync("initialize", new JsonObject
             {
-                await SendRequestAsync("initialize", new JsonObject
+                ["clientInfo"] = new JsonObject
                 {
-                    ["clientInfo"] = new JsonObject
-                    {
-                        ["name"] = "software_toolkit_ai_manager",
-                        ["title"] = "AIMaster",
-                        ["version"] = "1.0.0"
-                    }
-                }, connectionId, _input, linked.Token, TimeSpan.FromSeconds(60), requireInitialized: false);
-                await WriteAsync(new JsonObject { ["method"] = "initialized", ["params"] = new JsonObject() },
-                    connectionId, _input, linked.Token, requireInitialized: false);
-                if (!IsTransportAvailable) throw new IOException("Codex App Server 连接已关闭。");
-                Volatile.Write(ref _initializedConnectionId, connectionId);
-                return (connectionId, _input);
-            }
-            catch
-            {
-                CloseTransport();
-                throw;
-            }
+                    ["name"] = "software_toolkit_ai_manager",
+                    ["title"] = "AIMaster",
+                    ["version"] = "1.0.0"
+                }
+            }, connectionId, _input, ct, initializeTimeout, requireInitialized: false);
+            await WriteAsync(new JsonObject { ["method"] = "initialized", ["params"] = new JsonObject() },
+                connectionId, _input, ct, requireInitialized: false);
+            if (!IsTransportAvailable) throw new IOException("Codex App Server 连接已关闭。");
+            Volatile.Write(ref _initializedConnectionId, connectionId);
+            return (connectionId, _input);
         }
-        finally { _connectLock.Release(); }
+        catch
+        {
+            CloseTransport();
+            throw;
+        }
     }
 
-    private static ProcessStartInfo CreateAppServerStartInfo()
+    private static ProcessStartInfo CreateAppServerStartInfo(bool sharedDaemon = false) =>
+        CreateCodexStartInfo(sharedDaemon ? "app-server proxy" : "app-server --listen stdio://");
+
+    private static ProcessStartInfo CreateCodexStartInfo(string command)
     {
         var executable = ResolveCodexExecutable() ?? throw new FileNotFoundException(
             "未找到 Codex CLI。已检查 CODEX_EXECUTABLE、OpenAI Codex 桌面安装目录、PATH、npm 和常用用户安装目录。");
         var isCommandShim = Path.GetExtension(executable).Equals(".cmd", StringComparison.OrdinalIgnoreCase);
-        return new ProcessStartInfo
+        var info = new ProcessStartInfo
         {
             FileName = isCommandShim ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : executable,
             Arguments = isCommandShim
-                ? $"/d /s /c \"\"{executable}\" app-server --listen stdio://\""
-                : "app-server --listen stdio://",
+                ? $"/d /v:off /s /c \"\"%AIMASTER_CODEX_LAUNCHER%\" {command}\""
+                : command,
         };
+        if (isCommandShim) info.Environment["AIMASTER_CODEX_LAUNCHER"] = executable;
+        return info;
+    }
+
+    internal static async Task StartSharedDaemonAsync(CancellationToken ct)
+    {
+        var info = CreateCodexStartInfo("app-server daemon start");
+        info.UseShellExecute = false;
+        info.CreateNoWindow = true;
+        using var process = Process.Start(info) ?? throw new IOException("无法启动 Codex 共用服务。");
+        await process.WaitForExitAsync(ct);
+        if (process.ExitCode != 0) throw new IOException("Codex 共用服务启动失败，请检查 CLI 版本和配置。");
+    }
+
+    internal async Task ReconnectAsync(CancellationToken ct)
+    {
+        await _connectLock.WaitAsync(ct);
+        try { CloseTransport(); }
+        finally { _connectLock.Release(); }
+        await ConnectAsync(ct);
     }
 
     private void CloseTransport()
     {
+        UsingSharedDaemon = false;
         var connectionId = Interlocked.Increment(ref _connectionId) - 1;
         Interlocked.Exchange(ref _initializedConnectionId, -1);
         var input = _input;

@@ -296,7 +296,7 @@ internal sealed class CodexDesktopIpcClient(string pipeName = "codex-ipc") : IAs
         @params = new { hostId = "local", conversationId = threadId, following }
     }, cancellationToken);
 
-    private static async Task WriteFrameAsync(Stream stream, object message, CancellationToken cancellationToken)
+    internal static async Task WriteFrameAsync(Stream stream, object message, CancellationToken cancellationToken)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(message);
         var prefix = new byte[4];
@@ -306,7 +306,7 @@ internal sealed class CodexDesktopIpcClient(string pipeName = "codex-ipc") : IAs
         await stream.FlushAsync(cancellationToken);
     }
 
-    private static async Task<JsonDocument> ReadFrameAsync(Stream stream, CancellationToken cancellationToken)
+    internal static async Task<JsonDocument> ReadFrameAsync(Stream stream, CancellationToken cancellationToken)
     {
         var prefix = new byte[4];
         await stream.ReadExactlyAsync(prefix, cancellationToken);

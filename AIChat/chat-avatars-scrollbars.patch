@@ -1,0 +1,195 @@
+diff --git a/GroupChatWindow.xaml b/GroupChatWindow.xaml
+index 000339e..7ea3af1 100644
+--- a/GroupChatWindow.xaml
++++ b/GroupChatWindow.xaml
+@@ -20,6 +20,59 @@
+         <SolidColorBrush x:Key="Accent" Color="#4169D8"/>
+         <SolidColorBrush x:Key="SelectedSurface" Color="#2A3A59"/>
+ 
++        <Style x:Key="ScrollThumb" TargetType="Thumb">
++            <Setter Property="OverridesDefaultStyle" Value="True"/>
++            <Setter Property="Template">
++                <Setter.Value>
++                    <ControlTemplate TargetType="Thumb">
++                        <Border x:Name="Handle" Background="#536785" CornerRadius="3" Margin="2,1"/>
++                        <ControlTemplate.Triggers>
++                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Handle" Property="Background" Value="#8EA3C3"/></Trigger>
++                            <Trigger Property="IsDragging" Value="True"><Setter TargetName="Handle" Property="Background" Value="{StaticResource Signal}"/></Trigger>
++                        </ControlTemplate.Triggers>
++                    </ControlTemplate>
++                </Setter.Value>
++            </Setter>
++        </Style>
++        <Style x:Key="ScrollPageButton" TargetType="RepeatButton">
++            <Setter Property="Focusable" Value="False"/>
++            <Setter Property="IsTabStop" Value="False"/>
++            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
++        </Style>
++        <Style x:Key="ThemedScrollBar" TargetType="ScrollBar">
++            <Setter Property="OverridesDefaultStyle" Value="True"/>
++            <Setter Property="MinWidth" Value="0"/>
++            <Setter Property="MinHeight" Value="0"/>
++            <Setter Property="Width" Value="10"/>
++            <Setter Property="Margin" Value="0,2,2,2"/>
++            <Setter Property="Background" Value="Transparent"/>
++            <Setter Property="Template">
++                <Setter.Value>
++                    <ControlTemplate TargetType="ScrollBar">
++                        <Grid Background="Transparent" Opacity="0.65" x:Name="ScrollRail">
++                            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
++                                <Track.DecreaseRepeatButton><RepeatButton x:Name="ScrollDecrease" Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollPageButton}"/></Track.DecreaseRepeatButton>
++                                <Track.Thumb><Thumb x:Name="ScrollHandle" Style="{StaticResource ScrollThumb}" MinHeight="28"/></Track.Thumb>
++                                <Track.IncreaseRepeatButton><RepeatButton x:Name="ScrollIncrease" Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollPageButton}"/></Track.IncreaseRepeatButton>
++                            </Track>
++                        </Grid>
++                        <ControlTemplate.Triggers>
++                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ScrollRail" Property="Opacity" Value="1"/></Trigger>
++                            <Trigger Property="Orientation" Value="Horizontal">
++                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
++                                <Setter TargetName="ScrollHandle" Property="MinHeight" Value="0"/>
++                                <Setter TargetName="ScrollHandle" Property="MinWidth" Value="28"/>
++                                <Setter TargetName="ScrollDecrease" Property="Command" Value="ScrollBar.PageLeftCommand"/>
++                                <Setter TargetName="ScrollIncrease" Property="Command" Value="ScrollBar.PageRightCommand"/>
++                            </Trigger>
++                        </ControlTemplate.Triggers>
++                    </ControlTemplate>
++                </Setter.Value>
++            </Setter>
++            <Style.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="10"/><Setter Property="Margin" Value="2,0,2,2"/></Trigger></Style.Triggers>
++        </Style>
++        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThemedScrollBar}"/>
++
+         <Style x:Key="FlatButton" TargetType="Button">
+             <Setter Property="Background" Value="{StaticResource PanelRaised}"/>
+             <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+@@ -419,9 +472,25 @@
+                                 </Grid.ColumnDefinitions>
+                                 <Grid Grid.Column="0" Width="30" Height="30" HorizontalAlignment="Left"
+                                       VerticalAlignment="Center">
+-                                    <Border Background="{StaticResource PanelRaised}" CornerRadius="9">
+-                                        <TextBlock Text="{Binding KindLabel}" Foreground="{StaticResource Ink}" FontSize="11"
+-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
++                                    <Border CornerRadius="9">
++                                        <Border.Style>
++                                            <Style TargetType="Border">
++                                                <Setter Property="Background" Value="#344462"/>
++                                                <Style.Triggers>
++                                                    <DataTrigger Binding="{Binding AvatarKind}" Value="codex">
++                                                        <Setter Property="Background" Value="#28564E"/>
++                                                    </DataTrigger>
++                                                    <DataTrigger Binding="{Binding AvatarKind}" Value="deepseek-harness">
++                                                        <Setter Property="Background" Value="#354C8B"/>
++                                                    </DataTrigger>
++                                                    <DataTrigger Binding="{Binding AvatarKind}" Value="deepseek">
++                                                        <Setter Property="Background" Value="#514782"/>
++                                                    </DataTrigger>
++                                                </Style.Triggers>
++                                            </Style>
++                                        </Border.Style>
++                                        <TextBlock Text="{Binding AvatarLabel}" Foreground="{StaticResource Ink}" FontSize="10"
++                                                   FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                     </Border>
+                                     <Ellipse Width="9" Height="9" Fill="{Binding Dot}" StrokeThickness="1.5"
+                                              Stroke="{StaticResource Panel}" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+diff --git a/GroupChatWindow.xaml.cs b/GroupChatWindow.xaml.cs
+index 94961ed..b5a412d 100644
+--- a/GroupChatWindow.xaml.cs
++++ b/GroupChatWindow.xaml.cs
+@@ -501,6 +501,9 @@ public partial class GroupChatWindow : Window
+         var teams = state.Members.Where(m => m.Owner is not null).Select(m => m.Owner!)
+             .Concat(owners.SelectMany(group => group).Where(m => !string.IsNullOrWhiteSpace(m.Team)).Select(m => m.Name))
+             .ToHashSet(StringComparer.OrdinalIgnoreCase);
++        var providers = _client is LocalChatRoom room
++            ? room.Store.Agents(room.Id).ToDictionary(agent => agent.Name, agent => agent.Provider, StringComparer.OrdinalIgnoreCase)
++            : null;
+         var rows = state.Members.Select(member =>
+             {
+                 var owner = member.Owner ?? (member.Kind == "human" && teams.Contains(member.Name) ? member.Name : null);
+@@ -508,7 +511,8 @@ public partial class GroupChatWindow : Window
+                 var title = owner is null ? null : owners[owner].FirstOrDefault()?.Team;
+                 var group = ownTeam ? (string.IsNullOrWhiteSpace(title) ? "我的团队" : $"我的团队 · {title}")
+                     : owner is null ? "其他成员" : string.IsNullOrWhiteSpace(title) ? $"{owner} 的团队" : $"{title} · {owner}";
+-                return ToMemberRow(member, group, ownTeam ? 0 : owner is null ? 2 : 1);
++                return ToMemberRow(member, group, ownTeam ? 0 : owner is null ? 2 : 1,
++                    providers?.GetValueOrDefault(member.Name));
+             })
+             .OrderBy(row => row.GroupOrder)
+             .ThenBy(row => row.Group, StringComparer.CurrentCultureIgnoreCase)
+@@ -517,8 +521,8 @@ public partial class GroupChatWindow : Window
+             .ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)
+             .ToList();
+ 
+-        if (!_members.Select(row => (row.Name, row.Model, row.StatusText, row.IsAi, row.Group, row.CanConfigure, row.InTeam, row.RepliesEnabled))
+-            .SequenceEqual(rows.Select(row => (row.Name, row.Model, row.StatusText, row.IsAi, row.Group, row.CanConfigure, row.InTeam, row.RepliesEnabled))))
++        if (!_members.Select(row => (row.Name, row.Model, row.StatusText, row.IsAi, row.Group, row.CanConfigure, row.InTeam, row.RepliesEnabled, row.AvatarKind))
++            .SequenceEqual(rows.Select(row => (row.Name, row.Model, row.StatusText, row.IsAi, row.Group, row.CanConfigure, row.InTeam, row.RepliesEnabled, row.AvatarKind))))
+         {
+             _syncingMembers = true;
+             try
+@@ -542,8 +546,9 @@ public partial class GroupChatWindow : Window
+         UpdateActions();
+     }
+ 
+-    private MemberRow ToMemberRow(RoomMember member, string group, int groupOrder)
++    private MemberRow ToMemberRow(RoomMember member, string group, int groupOrder, string? provider)
+     {
++        var (avatarKind, avatarLabel) = GetMemberAvatar(member, provider);
+         var status = member.Status switch
+         {
+             "busy" => "忙碌",
+@@ -562,6 +567,8 @@ public partial class GroupChatWindow : Window
+         return new MemberRow
+         {
+             Name = member.Name,
++            AvatarKind = avatarKind,
++            AvatarLabel = avatarLabel,
+             IsOnline = member.Online,
+             IsAi = member.Kind != "human",
+             Model = member.Model ?? string.Empty,
+@@ -581,6 +588,37 @@ public partial class GroupChatWindow : Window
+         };
+     }
+ 
++    private static (string Kind, string Label) GetMemberAvatar(RoomMember member, string? provider)
++    {
++        var name = member.Name.Trim();
++        if (member.Kind != "human")
++        {
++            // Shared rooms may only report the member name and model.
++            if (provider is null)
++            {
++                var alias = name.ToLowerInvariant();
++                var model = member.Model?.Trim().ToLowerInvariant() ?? string.Empty;
++                provider = alias == "dsh" || alias.StartsWith("deepseek harness", StringComparison.Ordinal)
++                    ? "deepseek-harness"
++                    : alias.StartsWith("deepseek", StringComparison.Ordinal) || model.StartsWith("deepseek", StringComparison.Ordinal)
++                        ? "deepseek"
++                        : alias is "gpt" or "codex" || model.StartsWith("gpt-", StringComparison.Ordinal)
++                            ? "codex"
++                            : null;
++            }
++
++            switch (provider)
++            {
++                case "codex": return ("codex", name.Equals("gpt", StringComparison.OrdinalIgnoreCase) ? "GPT" : "CX");
++                case "deepseek-harness": return ("deepseek-harness", "DSH");
++                case "deepseek": return ("deepseek", "DS");
++            }
++        }
++
++        return (string.Empty, name.Length == 0 ? "?" :
++            System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant());
++    }
++
+     private void MemberList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+     {
+         if (!_syncingMembers) UpdateModelEditor();
+@@ -1340,6 +1378,8 @@ public partial class GroupChatWindow : Window
+         public string ModelLabel { get; init; } = string.Empty;
+         public Visibility ModelVisibility { get; init; } = Visibility.Collapsed;
+         public string KindLabel { get; init; } = string.Empty;
++        public string AvatarKind { get; init; } = string.Empty;
++        public string AvatarLabel { get; init; } = string.Empty;
+         public string Group { get; init; } = string.Empty;
+         public int GroupOrder { get; init; }
+         public bool CanConfigure { get; init; }

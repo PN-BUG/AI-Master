@@ -10,7 +10,8 @@ public partial class GroupChatWindow
 {
     private const int MaximumAttachments = 8;
     private const long MaximumAttachmentBatchBytes = 32L * 1024 * 1024;
-    private bool CanEditAttachments => _joined && !_sending && !_connecting && !_creatingRoom;
+    private bool CanEditAttachments => _joined && !_sending && !_connecting && !_creatingRoom
+        && AgentPanel.Visibility != Visibility.Visible && CollaborationPanel.Visibility != Visibility.Visible;
 
     private void AttachmentMenu_Click(object sender, RoutedEventArgs e)
     {
@@ -102,13 +103,18 @@ public partial class GroupChatWindow
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         e.Effects = CanEditAttachments && (e.AllowedEffects & DragDropEffects.Copy) != 0
             ? DragDropEffects.Copy : DragDropEffects.None;
+        DropCue.Visibility = e.Effects == DragDropEffects.Copy ? Visibility.Visible : Visibility.Collapsed;
         e.Handled = true;
     }
+
+    private void Window_PreviewDragLeave(object sender, DragEventArgs e) => DropCue.Visibility = Visibility.Collapsed;
 
     private void Window_PreviewDrop(object sender, DragEventArgs e)
     {
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        DropCue.Visibility = Visibility.Collapsed;
         e.Handled = true;
+        if (!CanEditAttachments) return;
         AddAttachmentsFromData(e.Data);
         InputBox.Focus();
     }

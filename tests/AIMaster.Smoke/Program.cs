@@ -574,6 +574,7 @@ internal static partial class Program
             $"AIMaster-smoke-dsh-home-{Guid.NewGuid():N}");
         Directory.CreateDirectory(harnessHome);
         Environment.SetEnvironmentVariable("DSH_HOME", harnessHome);
+        Environment.SetEnvironmentVariable("AIMASTER_HARNESS_LINK_DESCRIPTOR", Path.Combine(harnessHome, "desktop-link.json"));
     }
 
     private static void VerifyUpdaterPreparation()

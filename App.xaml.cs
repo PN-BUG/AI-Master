@@ -31,6 +31,7 @@ public partial class App : WpfApplication
     public bool IsExiting { get; private set; }
     internal bool IsTrayIconVisible => _trayIcon?.Visible == true;
     internal string? ReadChatDeepSeekKey() => _taskMonitorService?.ReadChatDeepSeekKey();
+    internal string? ReadChatOpenCodeGoKey() => _taskMonitorService?.ReadChatOpenCodeGoKey();
 
     protected override void OnStartup(StartupEventArgs e)
     {

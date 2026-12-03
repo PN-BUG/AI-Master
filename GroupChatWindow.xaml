@@ -2,21 +2,76 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="AI聊天室" Icon="Resources/AIMaster.ico" ShowInTaskbar="True"
-        Width="1120" Height="760" MinWidth="850" MinHeight="620"
-        WindowStartupLocation="CenterScreen" Background="#10141E"
+        Width="1200" Height="780" MinWidth="760" MinHeight="570"
+        WindowStartupLocation="CenterScreen" Background="#121722"
         PreviewKeyDown="Window_PreviewKeyDown" AllowDrop="True"
-        PreviewDragOver="Window_PreviewDragOver" PreviewDrop="Window_PreviewDrop"
+        PreviewDragOver="Window_PreviewDragOver" PreviewDragLeave="Window_PreviewDragLeave" PreviewDrop="Window_PreviewDrop"
         FontFamily="Microsoft YaHei UI" Loaded="Window_Loaded" Closed="Window_Closed">
     <Window.Resources>
-        <SolidColorBrush x:Key="Panel" Color="#171D2A"/>
-        <SolidColorBrush x:Key="PanelRaised" Color="#222B3C"/>
+        <SolidColorBrush x:Key="Panel" Color="#191F2C"/>
+        <SolidColorBrush x:Key="PanelRaised" Color="#252D3E"/>
+        <SolidColorBrush x:Key="Timeline" Color="#121722"/>
         <SolidColorBrush x:Key="InputSurface" Color="#131925"/>
         <SolidColorBrush x:Key="Line" Color="#2D394D"/>
         <SolidColorBrush x:Key="Ink" Color="#F4F7FB"/>
         <SolidColorBrush x:Key="Muted" Color="#9EADC2"/>
         <SolidColorBrush x:Key="Signal" Color="#47D7AC"/>
         <SolidColorBrush x:Key="Warning" Color="#F2B95F"/>
-        <SolidColorBrush x:Key="Accent" Color="#3B6EF5"/>
+        <SolidColorBrush x:Key="Accent" Color="#4169D8"/>
+        <SolidColorBrush x:Key="SelectedSurface" Color="#2A3A59"/>
+
+        <Style x:Key="ScrollThumb" TargetType="Thumb">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Handle" Background="#536785" CornerRadius="3" Margin="2,1"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Handle" Property="Background" Value="#8EA3C3"/></Trigger>
+                            <Trigger Property="IsDragging" Value="True"><Setter TargetName="Handle" Property="Background" Value="{StaticResource Signal}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ScrollPageButton" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="ThemedScrollBar" TargetType="ScrollBar">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Width" Value="10"/>
+            <Setter Property="Margin" Value="0,2,2,2"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent" Opacity="0.65" x:Name="ScrollRail">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
+                                <Track.DecreaseRepeatButton><RepeatButton x:Name="ScrollDecrease" Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollPageButton}"/></Track.DecreaseRepeatButton>
+                                <Track.Thumb><Thumb x:Name="ScrollHandle" Style="{StaticResource ScrollThumb}" MinHeight="28"/></Track.Thumb>
+                                <Track.IncreaseRepeatButton><RepeatButton x:Name="ScrollIncrease" Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollPageButton}"/></Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ScrollRail" Property="Opacity" Value="1"/></Trigger>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                                <Setter TargetName="ScrollHandle" Property="MinHeight" Value="0"/>
+                                <Setter TargetName="ScrollHandle" Property="MinWidth" Value="28"/>
+                                <Setter TargetName="ScrollDecrease" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+                                <Setter TargetName="ScrollIncrease" Property="Command" Value="ScrollBar.PageRightCommand"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="10"/><Setter Property="Margin" Value="2,0,2,2"/></Trigger></Style.Triggers>
+        </Style>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThemedScrollBar}"/>
 
         <Style x:Key="FlatButton" TargetType="Button">
             <Setter Property="Background" Value="{StaticResource PanelRaised}"/>
@@ -24,6 +79,8 @@
             <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -31,8 +88,9 @@
                         <Border x:Name="Shell" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
-                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -41,6 +99,54 @@
                             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Shell" Property="BorderBrush" Value="#A4BBFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                </Trigger>
+                <Trigger Property="Tag" Value="Selected">
+                    <Setter Property="Background" Value="{StaticResource SelectedSurface}"/>
+                    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ViewTab" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="12,6"/>
+        </Style>
+        <Style x:Key="NavigationItem" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Item" Background="{TemplateBinding Background}" CornerRadius="7"
+                                BorderBrush="Transparent" BorderThickness="1" Padding="10,8">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Item" Property="Background" Value="{StaticResource PanelRaised}"/>
+                                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Item" Property="Background" Value="{StaticResource SelectedSurface}"/>
+                                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Item" Property="BorderBrush" Value="#97B2FF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -73,17 +179,208 @@
             <Setter Property="Padding" Value="9,6"/>
             <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
         </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Option" Padding="{TemplateBinding Padding}" Background="Transparent" CornerRadius="5">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="{StaticResource SelectedSurface}"/>
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="#34496C"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="MinHeight" Value="29"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="Background" Value="{StaticResource InputSurface}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="26"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="PickerChrome" Grid.ColumnSpan="2" CornerRadius="6"
+                                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="1"/>
+                            <ToggleButton x:Name="PickerToggle" Grid.ColumnSpan="2" Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="Transparent">
+                                            <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{StaticResource Muted}"
+                                                  StrokeThickness="1.4" HorizontalAlignment="Right" Margin="0,0,10,0"
+                                                  VerticalAlignment="Center"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="SelectionDisplay" Margin="8,3,2,3"
+                                              VerticalAlignment="Center" IsHitTestVisible="False" ClipToBounds="True"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
+                            <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" Margin="1"
+                                     Style="{StaticResource Field}" Background="Transparent" BorderThickness="0"
+                                     Padding="7,3" VerticalContentAlignment="Center" IsReadOnly="{TemplateBinding IsReadOnly}"/>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" Grid.ColumnSpan="2" AllowsTransparency="True"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
+                                <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                                        BorderThickness="1" CornerRadius="7" Padding="4" Margin="0,3,0,0"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEditable" Value="True">
+                                <Setter TargetName="SelectionDisplay" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="PickerToggle" Property="Grid.Column" Value="1"/>
+                                <Setter TargetName="PickerToggle" Property="Grid.ColumnSpan" Value="1"/>
+                                <Setter Property="IsTabStop" Value="False"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="PickerChrome" Property="BorderBrush" Value="#97B2FF"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="InlineExpander" TargetType="Expander">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel>
+                            <ToggleButton Foreground="{TemplateBinding Foreground}"
+                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Header" Padding="8,6" Background="{StaticResource InputSurface}"
+                                                BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Header" Property="Background" Value="{StaticResource PanelRaised}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Header" Property="BorderBrush" Value="#97B2FF"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                                <DockPanel>
+                                    <Path x:Name="ExpandArrow" DockPanel.Dock="Right" Data="M 0,0 L 4,4 L 8,0"
+                                          Stroke="{StaticResource Muted}" StrokeThickness="1.4" VerticalAlignment="Center"/>
+                                    <ContentPresenter ContentSource="Header"/>
+                                </DockPanel>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="ExpandedContent" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ExpandedContent" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="ExpandArrow" Property="Data" Value="M 0,4 L 4,0 L 8,4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="ChatLayout" Background="{StaticResource Timeline}" SizeChanged="ChatLayout_SizeChanged">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="252"/>
+            <ColumnDefinition x:Name="RoomRailColumn" Width="218"/>
             <ColumnDefinition Width="*"/>
+            <ColumnDefinition x:Name="MemberRailColumn" Width="255"/>
         </Grid.ColumnDefinitions>
 
-        <!-- members -->
-        <Border Grid.Column="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
-                BorderThickness="0,0,1,0">
+        <Border x:Name="RoomRail" Grid.Column="0" Background="{StaticResource Panel}"
+                BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+            <Grid Margin="13,17,13,13">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel Margin="4,0,4,10">
+                    <TextBlock x:Name="ChatHeading" Text="AI聊天室" Foreground="{StaticResource Ink}"
+                               FontSize="22" FontWeight="SemiBold" Margin="0,0,0,18"/>
+                    <DockPanel>
+                        <Button x:Name="NewRoomButton" DockPanel.Dock="Right" Content="+ 新建"
+                                Style="{StaticResource QuietButton}" Padding="7,3" Click="OpenNewRoom_Click"
+                                ToolTip="新建房间 (Ctrl+N)" AutomationProperties.Name="新建房间"/>
+                        <TextBlock Text="房间" Foreground="{StaticResource Muted}" FontSize="12"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
+                </StackPanel>
+                <Border x:Name="NewRoomForm" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,8"
+                        Background="{StaticResource Timeline}" CornerRadius="8" Padding="7">
+                    <StackPanel>
+                        <TextBox x:Name="NewRoomBox" Style="{StaticResource Field}" FontSize="12"
+                                 MaxLength="40" ToolTip="输入房间名称" AutomationProperties.Name="新房间名称"
+                                 KeyDown="NewRoom_KeyDown" TextChanged="NewRoomBox_TextChanged"/>
+                        <TextBlock x:Name="NewRoomNotice" Visibility="Collapsed" Foreground="{StaticResource Warning}"
+                                   TextWrapping="Wrap" Margin="1,5,1,0" AutomationProperties.LiveSetting="Polite"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,7,0,0">
+                            <Button Content="取消" Style="{StaticResource QuietButton}" Padding="7,4"
+                                    Click="CancelNewRoom_Click"/>
+                            <Button x:Name="CreateRoomButton" Content="创建" Style="{StaticResource PrimaryButton}"
+                                    Margin="4,0,0,0" Padding="10,4" Click="CreateRoom_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <ListBox x:Name="RoomBox" Grid.Row="2" BorderThickness="0" Background="Transparent"
+                         AutomationProperties.Name="房间列表"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ItemContainerStyle="{StaticResource NavigationItem}" SelectionChanged="Room_Changed">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="草稿" Foreground="{StaticResource Warning}"
+                                           FontSize="10" VerticalAlignment="Center" Margin="6,0,0,0"
+                                           Visibility="{Binding DraftVisibility}"/>
+                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel Grid.Row="3" Margin="0,8,0,0">
+                    <Button x:Name="CopyInviteButton" Content="复制房间邀请" HorizontalContentAlignment="Left"
+                            ToolTip="复制共享房间地址，口令须另行提供"
+                            Style="{StaticResource QuietButton}" Click="CopyInvite_Click"/>
+                    <Button x:Name="RefreshRoomsButton" Content="刷新房间列表" HorizontalContentAlignment="Left"
+                            Style="{StaticResource QuietButton}" Click="RefreshRooms_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border x:Name="MemberRail" Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                BorderThickness="1,0,0,0">
             <Grid Margin="12,16,12,12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -91,72 +388,35 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Margin="6,0,0,10">
-                    <TextBlock x:Name="ChatHeading" Text="AI聊天室" Foreground="{StaticResource Ink}"
-                               FontSize="23" FontWeight="SemiBold" Margin="0,0,0,18"/>
-                    <TextBlock Text="房间" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,0,0,6"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <ComboBox x:Name="RoomBox" Grid.Column="0" FontSize="12" DisplayMemberPath="Name"
-                                  AutomationProperties.Name="切换房间"
-                                  SelectionChanged="Room_Changed" Padding="6,4"/>
-                        <Button x:Name="RefreshRoomsButton" Grid.Column="1" Content="⟳" ToolTip="刷新房间列表"
-                                AutomationProperties.Name="刷新房间列表"
-                                Style="{StaticResource FlatButton}" Width="30" Height="26" Padding="0"
-                                Margin="4,0,0,0" Click="RefreshRooms_Click"/>
-                    </Grid>
-                    <Grid Margin="0,6,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="NewRoomBox" Grid.Column="0" Style="{StaticResource Field}" FontSize="12"
-                                 Padding="7,4" MaxLength="40" ToolTip="输入新房间名称"
-                                 AutomationProperties.Name="新房间名称" KeyDown="NewRoom_KeyDown"/>
-                        <Button x:Name="CreateRoomButton" Grid.Column="1" Content="新建" FontSize="11.5"
-                                Style="{StaticResource FlatButton}" Height="26" Margin="4,0,0,0" Padding="8,0"
-                                Click="CreateRoom_Click"/>
-                    </Grid>
-                    <DockPanel Margin="0,14,0,0" LastChildFill="True">
-                        <Button x:Name="AddAiButton" DockPanel.Dock="Right" Content="添加 Agent"
-                                Style="{StaticResource FlatButton}" Padding="8,4" Click="AddAi_Click"/>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="成员" Foreground="{StaticResource Ink}" FontSize="13" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="MemberCount" Text="未连接" Foreground="{StaticResource Muted}"
-                                       FontSize="11" Margin="7,2,0,0"/>
+                <StackPanel Margin="3,0,3,8">
+                    <DockPanel Margin="0,0,0,10">
+                        <Button x:Name="AddAiButton" DockPanel.Dock="Right" Content="+ Agent"
+                                Style="{StaticResource FlatButton}" Padding="8,5" Click="AddAi_Click"/>
+                        <StackPanel>
+                            <TextBlock Text="成员" Foreground="{StaticResource Ink}" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="MemberCount" Text="未连接" Foreground="{StaticResource Muted}" FontSize="11"/>
                         </StackPanel>
                     </DockPanel>
-                    <StackPanel x:Name="AgentPanel" Visibility="Collapsed" Margin="0,7,0,5">
-                        <TextBlock Text="Agent 运行时" Foreground="{StaticResource Ink}"/>
-                        <ComboBox x:Name="AgentProviderBox" Margin="0,4,0,6" SelectedIndex="0"
-                                  AutomationProperties.Name="Agent 运行时" SelectionChanged="AgentProvider_Changed">
-                            <ComboBoxItem Tag="codex" Content="Codex"/>
-                            <ComboBoxItem Tag="deepseek" Content="DeepSeek API"/>
-                        </ComboBox>
-                        <TextBlock Text="成员名称" Foreground="{StaticResource Ink}"/>
-                        <TextBox x:Name="AgentNameBox" Margin="0,4,0,6" MaxLength="34"
-                                 Style="{StaticResource Field}" AutomationProperties.Name="Agent 成员名称"
-                                 ToolTip="留空时使用运行时名称"/>
-                        <Expander x:Name="AgentAdvancedPanel" Header="Codex 可选设置" Foreground="{StaticResource Muted}">
-                            <StackPanel Margin="1,4,0,5">
-                                <Button Content="选择工作目录…" Style="{StaticResource FlatButton}" Padding="8,4"
-                                        Click="ChooseAgentDirectory_Click"/>
-                                <TextBlock x:Name="AgentDirectoryText" Text="使用房间默认目录" FontSize="11"
-                                           TextTrimming="CharacterEllipsis" Margin="0,3,0,6"/>
-                                <Button x:Name="AgentRefreshButton" Content="读取可选历史" Style="{StaticResource FlatButton}"
-                                        Padding="8,4" Click="AgentRefresh_Click"/>
-                                <ComboBox x:Name="AgentSessionBox" DisplayMemberPath="Title" Margin="0,4,0,3"
-                                          Visibility="Collapsed" AutomationProperties.Name="可选 Codex 历史"
-                                          SelectionChanged="AgentSession_Changed"/>
-                                <TextBlock x:Name="AgentDetails" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
-                                           TextTrimming="CharacterEllipsis" MaxHeight="40" FontSize="11"/>
-                            </StackPanel>
-                        </Expander>
-                        <Button x:Name="AgentJoinButton" Content="加入房间" Margin="0,6,0,0" HorizontalAlignment="Right"
-                                Style="{StaticResource PrimaryButton}" Padding="10,4" Click="AgentJoin_Click"/>
+                    <Button x:Name="RoomProjectButton" Visibility="Collapsed" Margin="0,6,0,0"
+                            Style="{StaticResource FlatButton}" Padding="8,4" HorizontalAlignment="Stretch"
+                            Click="RoomProject_Click">
+                        <TextBlock x:Name="RoomProjectCaption" Text="项目目录" TextTrimming="CharacterEllipsis" MaxWidth="207"/>
+                    </Button>
+                    <StackPanel x:Name="RoomProjectPanel" Visibility="Collapsed" Margin="0,5,0,0">
+                        <ComboBox x:Name="RoomProjectBox" DisplayMemberPath="Label" Margin="0,0,0,4"
+                                  AutomationProperties.Name="房间项目目录" SelectionChanged="RoomProjectSelection_Changed"/>
+                        <TextBlock x:Name="RoomProjectLocation" Foreground="{StaticResource Muted}"
+                                   TextWrapping="Wrap" Margin="0,2,0,5"/>
+                        <WrapPanel>
+                            <Button x:Name="ChangeRoomProjectButton" Content="添加目录…" Style="{StaticResource FlatButton}"
+                                    Margin="0,0,5,5" Padding="8,3" Click="ChangeRoomProject_Click"/>
+                            <Button x:Name="DefaultRoomProjectButton" Content="设为默认" Style="{StaticResource FlatButton}"
+                                    Margin="0,0,5,5" Padding="8,3" Click="DefaultRoomProject_Click"/>
+                            <Button x:Name="ClearRoomProjectButton" Content="移除" Style="{StaticResource QuietButton}"
+                                    Margin="0,0,5,5" Padding="8,3" Click="ClearRoomProject_Click"/>
+                            <Button x:Name="UnsetDefaultProjectButton" Content="取消默认" Style="{StaticResource QuietButton}"
+                                    Padding="8,3" Click="UnsetDefaultProject_Click"/>
+                        </WrapPanel>
                     </StackPanel>
                 </StackPanel>
 
@@ -164,7 +424,18 @@
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          MouseDoubleClick="MemberList_DoubleClick"
                          SelectionChanged="MemberList_SelectionChanged"
-                         VirtualizingPanel.IsVirtualizing="True">
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True">
+                    <ListBox.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{StaticResource Muted}" Margin="8,10,4,3"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListBox.GroupStyle>
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -195,12 +466,35 @@
                         <DataTemplate>
                             <Grid ToolTip="双击可在消息中提及该成员">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="36"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Ellipse Grid.Column="0" Width="8" Height="8" Fill="{Binding Dot}"
-                                         VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                <Grid Grid.Column="0" Width="30" Height="30" HorizontalAlignment="Left"
+                                      VerticalAlignment="Center">
+                                    <Border CornerRadius="9">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#344462"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding AvatarKind}" Value="codex">
+                                                        <Setter Property="Background" Value="#28564E"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding AvatarKind}" Value="deepseek-harness">
+                                                        <Setter Property="Background" Value="#354C8B"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding AvatarKind}" Value="deepseek">
+                                                        <Setter Property="Background" Value="#514782"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding AvatarLabel}" Foreground="{StaticResource Ink}" FontSize="10"
+                                                   FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <Ellipse Width="9" Height="9" Fill="{Binding Dot}" StrokeThickness="1.5"
+                                             Stroke="{StaticResource Panel}" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                                </Grid>
                                 <StackPanel Grid.Column="1" Margin="2,0,6,0">
                                     <TextBlock Text="{Binding Name}" Foreground="{StaticResource Ink}" FontSize="13"
                                                TextTrimming="CharacterEllipsis"/>
@@ -210,8 +504,10 @@
                                                FontSize="10.5" TextTrimming="CharacterEllipsis" Opacity="0.9"
                                                Visibility="{Binding ModelVisibility}"/>
                                 </StackPanel>
-                                <TextBlock Grid.Column="2" Text="{Binding KindLabel}" Foreground="{StaticResource Muted}"
-                                           FontSize="10" VerticalAlignment="Center" Opacity="0.8"/>
+                                <Button Grid.Column="2" Content="@" VerticalAlignment="Center"
+                                        Visibility="{Binding MentionVisibility}" ToolTip="提及此成员"
+                                        AutomationProperties.Name="提及此成员" Click="MentionMember_Click"
+                                        Style="{StaticResource QuietButton}" Padding="6,4"/>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -220,9 +516,36 @@
                 <StackPanel Grid.Row="2" Margin="4,10,4,0">
                     <TextBlock x:Name="AgentActivity" Foreground="{StaticResource Signal}" FontSize="11"
                                TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed" />
-                    <Button x:Name="RemoveAgentButton" Content="移除选中的 AI" Visibility="Collapsed"
-                            Style="{StaticResource FlatButton}" Padding="8,4" Margin="0,0,0,7"
-                            Click="RemoveAgent_Click"/>
+                    <TextBlock x:Name="NativeAgentDetails" Foreground="{StaticResource Muted}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel Margin="0,0,0,7">
+                        <Button x:Name="OpenNativeAgentButton" Content="打开原客户端" Visibility="Collapsed"
+                                Style="{StaticResource FlatButton}" Padding="8,4" Margin="0,0,5,4"
+                                Click="OpenNativeAgent_Click"/>
+                        <Button x:Name="OpenCodexTerminalButton" Content="Codex 终端" Visibility="Collapsed"
+                                Style="{StaticResource FlatButton}" Padding="8,4" Margin="0,0,5,4"
+                                Click="OpenCodexTerminal_Click"/>
+                        <Button x:Name="ConnectSharedCodexButton" Content="启用 Codex 实时" Visibility="Collapsed"
+                                Style="{StaticResource FlatButton}" Padding="8,4" Margin="0,0,5,4"
+                                Click="ConnectSharedCodex_Click"/>
+                        <Button x:Name="EditAgentButton" Content="AI 设置" Visibility="Collapsed"
+                                Style="{StaticResource FlatButton}" Padding="8,4" Margin="0,0,5,0"
+                                Click="EditAgent_Click"/>
+                        <Button x:Name="RemoveAgentButton" Content="移除 AI" Visibility="Collapsed"
+                                Style="{StaticResource FlatButton}" Padding="8,4" Margin="0,0,5,0"
+                                Click="RemoveAgent_Click"/>
+                        <Button x:Name="TeamSettingsButton" Content="我的团队" Style="{StaticResource FlatButton}"
+                                Padding="8,4" Click="TeamSettings_Click"/>
+                    </WrapPanel>
+                    <StackPanel x:Name="TeamSettingsPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                        <TextBox x:Name="TeamNameBox" Style="{StaticResource Field}" MaxLength="30"
+                                 AutomationProperties.Name="团队名称" ToolTip="留空使用默认团队名称"/>
+                        <Button x:Name="SaveTeamButton" Content="保存团队名称" Style="{StaticResource FlatButton}" Margin="0,4,0,0"
+                                Click="SaveTeam_Click"/>
+                        <Button x:Name="CopyAgentTicketButton" Content="生成 AI 接入码" Visibility="Collapsed"
+                                Style="{StaticResource FlatButton}" Margin="0,4,0,0" Click="CopyAgentTicket_Click"/>
+                    </StackPanel>
                     <TextBlock Text="我的状态" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,4"/>
                     <ComboBox x:Name="PresenceBox" FontSize="12" SelectionChanged="Presence_Changed">
                         <ComboBoxItem Content="在线" Tag="available" IsSelected="True"/>
@@ -234,8 +557,14 @@
                         <StackPanel>
                             <TextBlock x:Name="ModelHint" Text="选中一个 AI 设置模型" Foreground="{StaticResource Muted}"
                                        FontSize="11" TextTrimming="CharacterEllipsis"/>
-                            <TextBox x:Name="ModelBox" Style="{StaticResource Field}" FontSize="12" Margin="0,6,0,0"
-                                     MaxLength="80" IsEnabled="False" ToolTip="例如 gpt-6.2-sol / deepseek-chat"/>
+                            <ComboBox x:Name="ModelBox" FontSize="12" Margin="0,6,0,0" IsEnabled="False"
+                                      IsEditable="True" IsTextSearchEnabled="False" DisplayMemberPath="Label"
+                                      TextSearch.TextPath="Id" AutomationProperties.Name="共享 AI 的显示模型"
+                                      ToolTip="选择房间已使用的模型，或输入自定义模型 ID"/>
+                            <StackPanel x:Name="RemoteAgentOptions" Margin="0,5,0,0" Visibility="Collapsed">
+                                <CheckBox x:Name="RemoteAgentEnabled" Content="允许发言" Foreground="{StaticResource Ink}"/>
+                                <CheckBox x:Name="RemoteAgentInTeam" Content="加入我的团队" Foreground="{StaticResource Ink}"/>
+                            </StackPanel>
                             <Button x:Name="SaveModelButton" Content="保存模型" Style="{StaticResource FlatButton}"
                                     Height="28" FontSize="11.5" Margin="0,6,0,0" IsEnabled="False"
                                     Click="SaveModel_Click"/>
@@ -246,7 +575,7 @@
         </Border>
 
         <!-- chat -->
-        <Grid Grid.Column="1" Margin="14">
+        <Grid x:Name="ChatContent" Grid.Column="1" Margin="17,13,17,13">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -255,29 +584,43 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
-                    BorderThickness="1" CornerRadius="10" Padding="14,10">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Ellipse x:Name="StatusDot" Grid.Column="0" Width="8" Height="8" Fill="#71839A"
-                             VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                        <TextBlock x:Name="RoomTitle" Text="选择房间" Foreground="{StaticResource Ink}"
-                                   FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="RoomStatus" Text="未连接" Foreground="{StaticResource Muted}"
-                                   FontSize="12" TextTrimming="CharacterEllipsis"
-                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                    </StackPanel>
-                    <Button Grid.Column="2" Content="搜索消息" ToolTip="搜索消息 (Ctrl+F)" Margin="0,0,8,0"
-                            Style="{StaticResource FlatButton}" Click="Search_Click"/>
-                    <Button x:Name="SettingsButton" Grid.Column="3" Content="设置" Style="{StaticResource FlatButton}"
-                            Click="Settings_Click"/>
-                </Grid>
+            <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,0,0,4">
+                <StackPanel>
+                    <DockPanel>
+                        <Button x:Name="RoomRailButton" DockPanel.Dock="Left" Content="房间"
+                                Style="{StaticResource QuietButton}" Margin="0,0,8,0"
+                                ToolTip="显示或隐藏房间列表 (Ctrl+K)" Click="ToggleRooms_Click"/>
+                        <Button x:Name="SettingsButton" DockPanel.Dock="Right" Content="设置"
+                                Style="{StaticResource QuietButton}" Click="Settings_Click"/>
+                        <Button x:Name="MemberRailButton" DockPanel.Dock="Right" Content="成员"
+                                Style="{StaticResource QuietButton}" Margin="4,0"
+                                ToolTip="显示或隐藏成员面板" Click="ToggleMembers_Click"/>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,7,0">
+                            <TextBlock x:Name="RoomTitle" Text="选择房间" Foreground="{StaticResource Ink}"
+                                       FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            <DockPanel>
+                                <Ellipse DockPanel.Dock="Left" x:Name="StatusDot" Width="7" Height="7" Fill="#71839A"
+                                         VerticalAlignment="Center" Margin="1,0,6,0"/>
+                                <TextBlock x:Name="RoomStatus" Text="未连接" Foreground="{StaticResource Muted}"
+                                           FontSize="11" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,8,0,0" LastChildFill="False">
+                        <Button x:Name="ConversationTab" DockPanel.Dock="Left" Content="消息" Tag="Selected"
+                                Style="{StaticResource ViewTab}" Click="ShowConversation_Click"/>
+                        <Button x:Name="CollaborationButton" DockPanel.Dock="Left" Content="协作任务" Margin="5,0,0,0"
+                                Style="{StaticResource ViewTab}" Click="ShowCollaboration_Click"/>
+                        <Button x:Name="SearchButton" DockPanel.Dock="Right" Content="搜索" ToolTip="搜索消息 (Ctrl+F)"
+                                Style="{StaticResource QuietButton}" Click="Search_Click"/>
+                        <Button x:Name="InterruptAiButton" DockPanel.Dock="Right" Content="中断 AI" Visibility="Collapsed"
+                                Margin="4,0" Foreground="{StaticResource Warning}" Style="{StaticResource FlatButton}"
+                                ToolTip="中断当前房间中由 AIMaster 运行的回复和协作"
+                                Click="InterruptAi_Click"/>
+                    </DockPanel>
+                </StackPanel>
             </Border>
 
             <Border x:Name="SettingsPanel" Grid.Row="1" Background="{StaticResource Panel}"
@@ -287,34 +630,38 @@
                 <DockPanel Margin="0,0,0,8">
                     <Button x:Name="LocalRoomButton" DockPanel.Dock="Right" Content="打开本机房间"
                             Style="{StaticResource FlatButton}" Click="LocalRoom_Click"/>
-                    <TextBlock Text="本机房间开箱可用。要与其他设备共用房间，请连接共享服务。"
+                    <TextBlock Text="可粘贴邀请链接或输入共享服务地址。异地加入请使用双方可访问的 HTTPS 地址。"
                                Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </DockPanel>
-                <Grid>
+                <Grid Margin="0,0,0,7">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="服务地址" Foreground="{StaticResource Muted}" FontSize="12"
-                               VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBox x:Name="UrlBox" Grid.Column="1" Style="{StaticResource Field}" FontSize="12"
-                             Text="http://127.0.0.1:8800"/>
-                    <TextBlock Grid.Column="2" Text="口令" Foreground="{StaticResource Muted}" FontSize="12"
-                               VerticalAlignment="Center" Margin="12,0,8,0"/>
-                    <PasswordBox x:Name="TokenBox" Grid.Column="3" Style="{StaticResource PasswordField}" FontSize="12"
-                                 AutomationProperties.Name="口令"/>
-                    <TextBlock Grid.Column="4" Text="名字" Foreground="{StaticResource Muted}" FontSize="12"
-                               VerticalAlignment="Center" Margin="12,0,8,0"/>
-                    <TextBox x:Name="NameBox" Grid.Column="5" Style="{StaticResource Field}" FontSize="12"
-                             Width="110" MaxLength="40" Margin="0,0,10,0"/>
-                    <Button x:Name="ConnectButton" Grid.Column="6" Content="连接共享服务" Style="{StaticResource PrimaryButton}"
-                            Click="Connect_Click"/>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.ColumnSpan="2" Margin="0,0,0,7">
+                        <TextBlock Text="共享服务地址或邀请链接" Foreground="{StaticResource Muted}" Margin="0,0,0,3"/>
+                        <TextBox x:Name="UrlBox" Style="{StaticResource Field}" FontSize="12"
+                                 Text="http://127.0.0.1:8800" AutomationProperties.Name="服务地址或房间邀请链接"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Margin="0,0,6,0">
+                        <TextBlock Text="口令" Foreground="{StaticResource Muted}" Margin="0,0,0,3"/>
+                        <PasswordBox x:Name="TokenBox" Style="{StaticResource PasswordField}" FontSize="12"
+                                     AutomationProperties.Name="口令"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,0">
+                        <TextBlock Text="显示名称" Foreground="{StaticResource Muted}" Margin="0,0,0,3"/>
+                        <TextBox x:Name="NameBox" Style="{StaticResource Field}" FontSize="12" MaxLength="40"
+                                 AutomationProperties.Name="显示名称"/>
+                    </StackPanel>
                 </Grid>
+                <TextBlock x:Name="SettingsNotice" Visibility="Collapsed" Foreground="{StaticResource Warning}"
+                           TextWrapping="Wrap" Margin="0,0,0,7" AutomationProperties.LiveSetting="Polite"/>
+                <Button x:Name="ConnectButton" Content="连接共享服务" Style="{StaticResource PrimaryButton}"
+                        HorizontalAlignment="Right" Click="Connect_Click"/>
                 </StackPanel>
             </Border>
 
@@ -332,7 +679,7 @@
                 </DockPanel>
             </Border>
 
-            <Border Grid.Row="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+            <Border x:Name="ConversationTimeline" Grid.Row="3" Background="{StaticResource Timeline}" BorderBrush="{StaticResource Line}"
                     BorderThickness="1" CornerRadius="10" Margin="0,8">
                 <Grid>
                     <ListBox x:Name="MessageList" Background="Transparent" BorderThickness="0" Padding="12,10"
@@ -354,10 +701,13 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Border x:Name="Bubble" Background="{StaticResource PanelRaised}" CornerRadius="10"
-                                        Padding="11,8" Margin="0,0,0,9"
+                                        Padding="14,10" Margin="0,0,0,10"
                                         HorizontalAlignment="{Binding Alignment}" MaxWidth="640">
                                     <Border.ContextMenu>
                                         <ContextMenu>
+                                            <MenuItem Header="提及发送者" Click="MentionMessageSender_Click"
+                                                      Visibility="{Binding PlacementTarget.DataContext.MentionSenderVisibility,
+                                                          RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                                             <MenuItem Header="复制消息" Click="CopyMessage_Click"/>
                                         </ContextMenu>
                                     </Border.ContextMenu>
@@ -407,17 +757,161 @@
                     <TextBlock x:Name="EmptyMessages" Text="连接后即可查看消息"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+                    <Border x:Name="DropCue" Visibility="Collapsed" IsHitTestVisible="False"
+                            Background="#EB1B2E50" BorderBrush="#759AFF" BorderThickness="2"
+                            CornerRadius="10" Margin="7" Panel.ZIndex="6">
+                        <TextBlock Text="松开以添加附件" Foreground="{StaticResource Ink}" FontSize="19"
+                                   FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
                     <Button x:Name="LatestButton" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                             Margin="0,0,22,12" Visibility="Collapsed" Style="{StaticResource PrimaryButton}"
                             Click="Latest_Click"/>
                 </Grid>
             </Border>
 
-            <Border Grid.Row="4" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
-                    BorderThickness="1" CornerRadius="10" Padding="10">
+            <Border x:Name="CollaborationPanel" Grid.Row="1" Grid.RowSpan="4" Visibility="Collapsed"
+                    Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    CornerRadius="10" Margin="0,8,0,0" Padding="14" Panel.ZIndex="5"
+                    KeyboardNavigation.TabNavigation="Cycle">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="协作任务" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
+                               Margin="0,0,0,10"/>
+                    <StackPanel Grid.Row="1">
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="新建任务" Margin="8,0,0,0"
+                                    Style="{StaticResource FlatButton}" Click="NewCollaboration_Click"/>
+                            <ComboBox x:Name="CollaborationList" DisplayMemberPath="Title"
+                                      AutomationProperties.Name="选择协作任务" SelectionChanged="CollaborationSelection_Changed"/>
+                        </DockPanel>
+                        <TextBlock x:Name="CollaborationNotice" TextWrapping="Wrap"
+                                   Foreground="{StaticResource Warning}" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <StackPanel x:Name="CollaborationForm" Visibility="Collapsed" Margin="0,6,0,8">
+                                <TextBlock Text="任务目标" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                                <TextBox x:Name="CollaborationGoal" Style="{StaticResource Field}" MinHeight="78"
+                                         MaxHeight="160" MaxLength="8000" AcceptsReturn="True" TextWrapping="Wrap"
+                                         VerticalScrollBarVisibility="Auto" AutomationProperties.Name="任务目标"/>
+                                <Grid Margin="0,10,0,8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,6,0">
+                                        <TextBlock Text="规划者" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="CollaborationPlanner" DisplayMemberPath="Name" AutomationProperties.Name="规划者"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                                        <TextBlock Text="实现者" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="CollaborationWorker" DisplayMemberPath="Name" AutomationProperties.Name="实现者"
+                                                  SelectionChanged="CollaborationWorker_Changed"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="项目目录" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="CollaborationProjectBox" DisplayMemberPath="Label"
+                                          AutomationProperties.Name="协作项目目录" SelectionChanged="CollaborationWorker_Changed"/>
+                                <TextBlock x:Name="CollaborationWorkspaceLabel" Foreground="{StaticResource Muted}"
+                                           Margin="0,4,0,5" TextWrapping="Wrap"/>
+                                <CheckBox x:Name="CollaborationAllowWrites" Visibility="Collapsed"
+                                          Content="允许实现者修改本房间的项目文件" Foreground="{StaticResource Ink}"/>
+                                <Button x:Name="StartCollaborationButton" Content="启动协作" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                        Style="{StaticResource PrimaryButton}" Click="StartCollaboration_Click"/>
+                            </StackPanel>
+                            <StackPanel x:Name="CollaborationDetails" Visibility="Collapsed" Margin="0,6,0,10">
+                                <Border Background="{StaticResource Timeline}" CornerRadius="8" Padding="12">
+                                    <StackPanel>
+                                        <TextBlock x:Name="CollaborationStatus" Foreground="{StaticResource Signal}" FontSize="16"
+                                                   FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                        <TextBlock x:Name="CollaborationRoles" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                        <WrapPanel Margin="0,5,0,0">
+                                            <Button x:Name="OpenPlannerSessionButton" Content="规划者会话"
+                                                    Style="{StaticResource FlatButton}" Padding="8,4" Margin="0,0,5,0"
+                                                    Click="OpenCollaborationNative_Click" Visibility="Collapsed"/>
+                                            <Button x:Name="OpenWorkerSessionButton" Content="实现者会话"
+                                                    Style="{StaticResource FlatButton}" Padding="8,4"
+                                                    Click="OpenCollaborationNative_Click" Visibility="Collapsed"/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="CollaborationLiveProgress" Foreground="{StaticResource Muted}"
+                                                   Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                        <TextBlock x:Name="CollaborationDescription" Foreground="{StaticResource Ink}"
+                                                   TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                        <WrapPanel Margin="0,10,0,0">
+                                            <Button x:Name="ResumeCollaborationButton" Content="继续任务" Margin="0,0,8,0"
+                                                    Style="{StaticResource PrimaryButton}" Click="ResumeCollaboration_Click"/>
+                                            <Button x:Name="StopCollaborationButton" Content="停止任务" Style="{StaticResource FlatButton}"
+                                                    Click="StopCollaboration_Click"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel x:Name="CollaborationDecision" Visibility="Collapsed" Margin="0,10,0,5">
+                                    <TextBlock x:Name="CollaborationQuestion" FontSize="15" FontWeight="SemiBold"
+                                               Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
+                                    <ItemsControl x:Name="CollaborationOptions" Margin="0,6,0,0">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate><DataTemplate>
+                                            <Button Content="{Binding}" Style="{StaticResource FlatButton}" Margin="0,0,6,5"
+                                                    Click="CollaborationOption_Click"/>
+                                        </DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <DockPanel>
+                                        <Button x:Name="SubmitCollaborationAnswerButton" DockPanel.Dock="Right" Content="提交回答" Style="{StaticResource PrimaryButton}"
+                                                Margin="6,0,0,0" Click="SubmitCollaborationAnswer_Click"/>
+                                        <TextBox x:Name="CollaborationAnswer" Style="{StaticResource Field}" MaxLength="4000"
+                                                 AutomationProperties.Name="自定义回答" ToolTip="也可以输入自己的回答"/>
+                                    </DockPanel>
+                                </StackPanel>
+                                <ItemsControl x:Name="CollaborationHistory" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="6,8">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Caption}" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
+                                                <TextBox Text="{Binding Text, Mode=OneWay}" Foreground="{StaticResource Ink}" Background="Transparent"
+                                                         BorderThickness="0" Padding="0" TextWrapping="Wrap" IsReadOnly="True"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <Border x:Name="ComposerSurface" Grid.Row="4" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="1" CornerRadius="12" Padding="12,9">
             <StackPanel>
+                <Border x:Name="AgentProgressPanel" Visibility="Collapsed" Background="#162337"
+                        BorderBrush="#36506F" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8"
+                        AutomationProperties.LiveSetting="Polite">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,2">
+                            <TextBlock Text="推理进度" Foreground="{StaticResource Signal}" FontSize="12"
+                                       FontWeight="SemiBold"/>
+                            <TextBlock DockPanel.Dock="Right" Text="实时" Foreground="{StaticResource Muted}"
+                                       FontSize="10.5" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ScrollViewer x:Name="AgentProgressScroll" MaxHeight="132" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="AgentProgressItems">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,4,0,2">
+                                            <TextBlock Text="{Binding Header}" Foreground="{StaticResource Ink}"
+                                                       FontSize="11.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Text}" Foreground="{StaticResource Muted}"
+                                                       FontSize="11.5" LineHeight="17" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
                 <TextBlock x:Name="ComposerNotice" Visibility="Collapsed" Margin="0,0,0,7"
-                           Foreground="{StaticResource Warning}" TextWrapping="Wrap"/>
+                           Foreground="{StaticResource Warning}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 <ItemsControl x:Name="AttachmentPanel" Visibility="Collapsed" Margin="0,0,0,8">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
@@ -439,15 +933,37 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             <Grid>
+                <TextBox x:Name="InputBox" Style="{StaticResource Field}" FontSize="14" Background="Transparent"
+                         BorderThickness="0" Padding="3,5" MinHeight="51" MaxHeight="120"
+                         TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                         MaxLength="8000" AutomationProperties.Name="消息" TextChanged="InputBox_TextChanged"
+                         PreviewKeyDown="InputBox_PreviewKeyDown"/>
+                <TextBlock x:Name="ComposerPlaceholder" Text="输入消息，或用 @ 提及成员" FontSize="14"
+                           Foreground="{StaticResource Muted}" Margin="3,5,0,0" IsHitTestVisible="False"
+                           HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=InputBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <Grid Margin="0,4,0,0">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Button Grid.Column="0" x:Name="AttachmentButton" Content="+" FontSize="22"
                         ToolTip="添加文件或图片" AutomationProperties.Name="添加附件"
-                        Style="{StaticResource FlatButton}" Width="40" Height="40" Padding="0"
-                        Margin="0,0,8,0" Click="AttachmentMenu_Click">
+                        Style="{StaticResource QuietButton}" Width="34" Height="34" Padding="0"
+                        Margin="0,0,4,0" Click="AttachmentMenu_Click">
                     <Button.ContextMenu>
                         <ContextMenu>
                             <MenuItem Header="添加文件或图片…" Click="ChooseAttachments_Click"/>
@@ -455,17 +971,140 @@
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
-                <TextBox x:Name="InputBox" Grid.Column="1" Style="{StaticResource Field}" FontSize="13"
-                         MinHeight="40" MaxHeight="110" TextWrapping="Wrap" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" MaxLength="8000" AutomationProperties.Name="消息"
-                         VerticalContentAlignment="Center" TextChanged="InputBox_TextChanged"
-                         PreviewKeyDown="InputBox_PreviewKeyDown"/>
-                <Button x:Name="SendButton" Grid.Column="2" Content="发送" Style="{StaticResource PrimaryButton}"
-                        Width="88" Height="40" Margin="8,0,0,0" Click="Send_Click"/>
+                <Button x:Name="ComposeMentionButton" Grid.Column="1" Content="@" FontSize="17"
+                        ToolTip="提及房间成员" AutomationProperties.Name="提及房间成员"
+                        Style="{StaticResource QuietButton}" Width="34" Height="34" Padding="0"
+                        Margin="0,0,7,0" Click="ComposeMention_Click"/>
+                <TextBlock Grid.Column="2" Text="Enter 发送 · Shift+Enter 换行"
+                           Foreground="{StaticResource Muted}" FontSize="11" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"/>
+                <Button x:Name="SendButton" Grid.Column="3" Content="发送" Style="{StaticResource PrimaryButton}"
+                        MinWidth="70" Height="34" Margin="8,0,0,0" Click="Send_Click"/>
             </Grid>
-                <TextBlock Text="Enter 发送 · Shift+Enter 换行 · @ 提及成员 · 可拖入文件或粘贴附件"
-                           Foreground="{StaticResource Muted}" FontSize="11" Margin="0,7,0,0"/>
             </StackPanel>
+            </Border>
+        </Grid>
+
+        <Grid x:Name="AgentPanel" Grid.ColumnSpan="3" Visibility="Collapsed" Panel.ZIndex="20"
+              Background="#99101520" KeyboardNavigation.TabNavigation="Cycle">
+            <Border x:Name="AgentEditorCard" Margin="22" Width="500" HorizontalAlignment="Center"
+                    Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    CornerRadius="14" VerticalAlignment="Center">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="18,15,18,8">
+                        <Button DockPanel.Dock="Right" Content="关闭" Style="{StaticResource QuietButton}"
+                                Click="CloseAgentEditor_Click"/>
+                        <TextBlock x:Name="AgentEditorTitle" Text="添加 Agent" FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="18,8,18,16">
+                        <TextBlock Text="运行时" Foreground="{StaticResource Ink}"/>
+                        <ComboBox x:Name="AgentProviderBox" Margin="0,4,0,6" SelectedIndex="0"
+                                  AutomationProperties.Name="Agent 运行时" SelectionChanged="AgentProvider_Changed">
+                            <ComboBoxItem Tag="codex" Content="Codex"/>
+                            <ComboBoxItem Tag="deepseek-harness" Content="DeepSeek Harness"/>
+                            <ComboBoxItem Tag="deepseek" Content="DeepSeek API"/>
+                            <ComboBoxItem Tag="compatible-api" Content="OpenAI 兼容 API"/>
+                            <ComboBoxItem Tag="workbuddy" Content="WorkBuddy 本地助理"/>
+                        </ComboBox>
+                        <TextBlock x:Name="HarnessAvailability" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,7"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock Text="成员名称" Foreground="{StaticResource Ink}"/>
+                        <TextBox x:Name="AgentNameBox" Margin="0,4,0,6" MaxLength="34"
+                                 Style="{StaticResource Field}" AutomationProperties.Name="Agent 成员名称"
+                                 ToolTip="留空时使用运行时名称"/>
+                        <StackPanel x:Name="AgentProjectPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                            <TextBlock Text="项目目录" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="AgentProjectBox" DisplayMemberPath="Label" AutomationProperties.Name="Agent 项目目录"
+                                      SelectionChanged="AgentProject_Changed"/>
+                            <TextBlock Text="附加项目" Foreground="{StaticResource Ink}" Margin="0,7,0,4"/>
+                            <ListBox x:Name="AgentAdditionalProjects" DisplayMemberPath="Label" SelectionMode="Multiple"
+                                     MinHeight="32" MaxHeight="115" AutomationProperties.Name="Agent 附加项目"
+                                     SelectionChanged="AgentAdditionalProjects_Changed"
+                                     Background="{StaticResource Timeline}" Foreground="{StaticResource Ink}"/>
+                        </StackPanel>
+                        <WrapPanel Margin="0,0,0,6">
+                            <CheckBox x:Name="AgentReplyEnabled" Content="允许回复" Foreground="{StaticResource Ink}"
+                                      Margin="0,0,10,0" IsChecked="True"/>
+                            <CheckBox x:Name="AgentTeamCheck" Content="加入我的团队" Foreground="{StaticResource Ink}"
+                                      Margin="0,0,10,0" IsChecked="True"/>
+                            <CheckBox x:Name="AgentWriteAccess" Content="允许修改授权的项目目录"
+                                      Foreground="{StaticResource Ink}" ToolTip="绑定项目目录后可用；Codex 与 DeepSeek Harness 生效"
+                                      Visibility="Collapsed"/>
+                        </WrapPanel>
+                        <StackPanel x:Name="AgentConnectionPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                            <StackPanel x:Name="AgentEndpointPanel">
+                                <TextBlock Text="API Base URL" Foreground="{StaticResource Ink}"/>
+                                <TextBox x:Name="AgentEndpointBox" Style="{StaticResource Field}" Margin="0,3,0,5"
+                                         MaxLength="500" AutomationProperties.Name="API Base URL"
+                                         ToolTip="例如 http://127.0.0.1:11434/v1"/>
+                            </StackPanel>
+                            <TextBlock x:Name="AgentCredentialLabel" Foreground="{StaticResource Ink}"/>
+                            <PasswordBox x:Name="AgentCredentialBox" Style="{StaticResource PasswordField}" Margin="0,3,0,4"
+                                         MaxLength="8192" AutomationProperties.Name="API 凭证"/>
+                            <CheckBox x:Name="AgentClearCredential" Content="清除已保存的 API Key" Visibility="Collapsed"
+                                      Foreground="{StaticResource Ink}"/>
+                            <TextBlock x:Name="AgentConnectionHint" Foreground="{StaticResource Muted}" FontSize="11"
+                                       Margin="0,3,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <DockPanel x:Name="HarnessLauncherPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="选择 dsh…" Style="{StaticResource FlatButton}"
+                                    Padding="5,3" Margin="5,0,0,0" Click="ChooseHarnessLauncher_Click"/>
+                            <Button x:Name="ResetHarnessLauncherButton" DockPanel.Dock="Right" Content="自动" Style="{StaticResource FlatButton}"
+                                    Padding="5,3" Margin="5,0,0,0" Click="ResetHarnessLauncher_Click"/>
+                            <TextBlock x:Name="HarnessLauncherText" VerticalAlignment="Center" Foreground="{StaticResource Muted}"
+                                       FontSize="11" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <TextBlock x:Name="HarnessSessionDetails" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,6"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <StackPanel x:Name="AgentRuntimeModelPanel" Margin="0,0,0,6">
+                            <TextBlock Text="模型（留空使用默认）" Foreground="{StaticResource Ink}"/>
+                            <ComboBox x:Name="AgentRuntimeModel" DisplayMemberPath="Label" TextSearch.TextPath="Id"
+                                      IsEditable="True" IsTextSearchEnabled="False" Margin="0,3,0,0"
+                                      AutomationProperties.Name="AI 模型" ToolTip="选择模型或输入自定义模型 ID"
+                                      DropDownOpened="AgentRuntimeModel_DropDownOpened"/>
+                            <TextBlock x:Name="AgentModelStatus" Foreground="{StaticResource Muted}" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                        <Expander x:Name="AgentAdvancedPanel" Header="指定原客户端对话" Foreground="{StaticResource Muted}"
+                                  Style="{StaticResource InlineExpander}">
+                            <StackPanel Margin="1,4,0,5">
+                                <Button x:Name="AgentRefreshButton" Content="读取所选项目的对话" Style="{StaticResource FlatButton}"
+                                        Padding="8,4" Click="AgentRefresh_Click"/>
+                                <ComboBox x:Name="AgentSessionBox" DisplayMemberPath="Title" Margin="0,4,0,3"
+                                          Visibility="Collapsed" AutomationProperties.Name="原客户端对话"
+                                          SelectionChanged="AgentSession_Changed"/>
+                                <TextBlock x:Name="AgentDetails" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                                           TextTrimming="CharacterEllipsis" MaxHeight="40" FontSize="11"/>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
+                            Padding="18,12">
+                        <StackPanel>
+                            <TextBlock x:Name="AgentEditorNotice" Visibility="Collapsed" TextWrapping="Wrap"
+                                       Foreground="{StaticResource Warning}" Margin="0,0,0,8"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="CancelAgentButton" Content="取消" Style="{StaticResource QuietButton}"
+                                        Click="CloseAgentEditor_Click"/>
+                                <Button x:Name="AgentJoinButton" Content="加入房间" Margin="8,0,0,0"
+                                        Style="{StaticResource PrimaryButton}" Click="AgentJoin_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </Border>
         </Grid>
 
@@ -484,7 +1123,11 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Name}" FontSize="13"/>
+                            <DockPanel MinWidth="155">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding KindLabel}" FontSize="11"
+                                           Foreground="{StaticResource Muted}" Margin="12,0,0,0"/>
+                                <TextBlock Text="{Binding Name}" FontSize="13"/>
+                            </DockPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>

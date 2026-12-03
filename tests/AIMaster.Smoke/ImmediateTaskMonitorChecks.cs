@@ -107,14 +107,14 @@ internal static partial class Program
         static string Record(string type, object payload) => JsonSerializer.Serialize(new { timestamp = DateTimeOffset.UtcNow, type, payload });
     }
 
-    private static void PumpUntil(Func<bool> predicate, string message)
+    private static void PumpUntil(Func<bool> predicate, string message, TimeSpan? timeout = null)
     {
         var elapsed = Stopwatch.StartNew();
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(10) };
         timer.Tick += (_, _) =>
         {
-            if (predicate() || elapsed.Elapsed > TimeSpan.FromSeconds(3)) frame.Continue = false;
+            if (predicate() || elapsed.Elapsed > (timeout ?? TimeSpan.FromSeconds(3))) frame.Continue = false;
         };
         timer.Start();
         try { Dispatcher.PushFrame(frame); }

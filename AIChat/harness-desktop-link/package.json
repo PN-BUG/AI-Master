@@ -1,0 +1,9 @@
+{
+  "name": "aimaster-harness-desktop-link",
+  "version": "1.0.0",
+  "description": "Connect AIMaster chat rooms to the running DeepSeek Harness desktop host.",
+  "type": "module",
+  "exports": "./index.js",
+  "files": ["index.js", "cordis.patch.yml"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}
