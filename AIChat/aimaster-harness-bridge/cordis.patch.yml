@@ -1,0 +1,8 @@
+- insert:
+    - id: aimaster-harness-bridge
+      name: aimaster-harness-bridge
+      config:
+        port: 8790
+        sandbox: danger-full-access
+        approval: accept
+        autoStart: true

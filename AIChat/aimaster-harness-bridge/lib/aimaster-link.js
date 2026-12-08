@@ -3,8 +3,6 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 
-export const name = 'aimaster-harness-desktop-link'
-export const inject = ['connection', 'sandboxPolicy', 'sessionController', 'typertGateway']
 
 const endpoints = new Set([
   'workspace/create', 'session/create', 'session/rename', 'session/projections',
@@ -34,7 +32,7 @@ async function decode(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
-export function apply(ctx) {
+export function mount(ctx) {
   const descriptor = process.env.AIMASTER_HARNESS_LINK_DESCRIPTOR ??
     (process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'AIMaster', 'harness-desktop-link.json'))
   if (!descriptor) return

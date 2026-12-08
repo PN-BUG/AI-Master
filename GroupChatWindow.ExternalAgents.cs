@@ -108,8 +108,8 @@ public partial class GroupChatWindow
 
     private static string BuildExternalAgentPrompt(LocalChatRoom room, RoomMessage prompt)
     {
-        var recent = string.Join("\n", room.Store.Read(room.Id, 0).Messages
-            .Where(message => message.Id < prompt.Id).TakeLast(8).Select(message => $"{message.From}：{message.Text}"));
+        var recent = string.Join("\n", room.Store.ReadConversation(room.Id, prompt.Id - 1, conversationId: prompt.ConversationId)
+            .TakeLast(8).Select(message => $"{message.From}：{message.Text}"));
         if (recent.Length > 6000) recent = recent[^6000..];
         var files = string.Join("、", (prompt.Attachments ?? []).Select(file => file.Name));
         var context = recent.Length == 0 ? string.Empty : $"房间最近消息（供参考）：\n{recent}\n\n";

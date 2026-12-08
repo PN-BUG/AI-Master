@@ -49,6 +49,7 @@ public partial class GroupChatWindow
     private void UpdateInterruptAiAction()
     {
         if (InterruptAiButton is null) return;
+        UpdateNewConversationAction();
         var visible = false;
         var enabled = false;
         if (_joined && _client is LocalChatRoom room)

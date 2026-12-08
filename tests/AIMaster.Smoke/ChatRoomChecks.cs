@@ -265,6 +265,7 @@ internal static partial class Program
         VerifyRoomAgentsAsync().GetAwaiter().GetResult();
         VerifyCodexDesktopRoomAsync().GetAwaiter().GetResult();
         VerifyRoomInterruptionAsync().GetAwaiter().GetResult();
+        VerifyRoomInactivityTimeoutAsync().GetAwaiter().GetResult();
         VerifyRoomCollaboration();
         VerifyRoomProjectDirectory();
         VerifyExternalRoomAgentsAsync().GetAwaiter().GetResult();
@@ -313,6 +314,10 @@ internal static partial class Program
             root.UpdateLayout();
             Check(Control<ListBox>("MessageList").ActualHeight > 250 && search.ActualWidth > 160,
                 "the conversation and search field retain usable space at minimum width");
+            VerifySelectableMessageBody(window, Control<ListBox>("MessageList"));
+            var quotePanel = Control<Border>("QuotePanel");
+            Check(quotePanel.Visibility == Visibility.Visible && Control<TextBlock>("QuoteExcerpt").Text == "ello @Tester",
+                "quoting a selection shows only the selected text in the composer");
 
             search.Text = "fixture-model";
             Check(Control<ListBox>("MessageList").Items.Count == 1, "search matches a message model");
@@ -327,27 +332,32 @@ internal static partial class Program
             var rooms = Control<ListBox>("RoomBox");
             rooms.SelectedIndex = 1;
             PumpUntil(() => rooms.IsEnabled && Control<TextBlock>("RoomTitle").Text == "Other", "switches rooms");
-            Check(input.Text.Length == 0 && Control<ItemsControl>("AttachmentPanel").Visibility == Visibility.Collapsed,
+            Check(input.Text.Length == 0 && Control<ItemsControl>("AttachmentPanel").Visibility == Visibility.Collapsed &&
+                  quotePanel.Visibility == Visibility.Collapsed,
                 "a different room starts with its own draft");
             input.Text = "Other draft";
             rooms.SelectedIndex = 0;
             PumpUntil(() => rooms.IsEnabled && Control<TextBlock>("RoomTitle").Text == "Main", "returns to the original room");
 
             var attachment = Control<ItemsControl>("AttachmentPanel");
-            Check(input.Text == "@Agent Smith check this" && attachment.Visibility == Visibility.Visible,
-                "switching back restores both draft text and the image");
+            Check(input.Text == "@Agent Smith check this" && attachment.Visibility == Visibility.Visible &&
+                  quotePanel.Visibility == Visibility.Visible,
+                "switching back restores draft text, the image and the quote");
             Click("SendButton");
             PumpUntil(() => fixture.Sends == 1 && Control<Button>("SendButton").IsEnabled, "failed send restores the send action");
-            Check(input.Text == "@Agent Smith check this" && fixture.Uploads == 1 && attachment.Visibility == Visibility.Visible,
-                "failure retains both text and the uploaded attachment");
+            Check(input.Text == "@Agent Smith check this" && fixture.Uploads == 1 && attachment.Visibility == Visibility.Visible &&
+                  quotePanel.Visibility == Visibility.Visible,
+                "failure retains the text, uploaded attachment and quote");
             Click("SendButton");
             PumpUntil(() => fixture.Sends == 2 && attachment.Visibility == Visibility.Collapsed, "retry sends and clears the attachment");
             using var sent = JsonDocument.Parse(fixture.LastMessage);
-            Check(input.Text.Length == 0 && fixture.Uploads == 1 &&
-                  sent.RootElement.GetProperty("text").GetString() == "@Agent Smith check this" &&
+            var sentText = sent.RootElement.GetProperty("text").GetString();
+            var mentions = sent.RootElement.GetProperty("mentions");
+            Check(input.Text.Length == 0 && fixture.Uploads == 1 && quotePanel.Visibility == Visibility.Collapsed &&
+                  sentText == "> 引用 Agent Smith · #1\n> ello @Tester\n\n@Agent Smith check this" &&
                   sent.RootElement.GetProperty("image").GetString() == "https://chat.example.test/media/fixture.png" &&
-                  sent.RootElement.GetProperty("mentions")[0].GetString() == "Agent Smith",
-                "retry reuses the uploaded image and sends text and the full mention together");
+                  mentions.GetArrayLength() == 1 && mentions[0].GetString() == "Agent Smith",
+                "retry sends the quote and draft together without notifying people mentioned only in the quote");
 
             window.AddAttachments([image]);
             Check(Control<Button>("SendButton").IsEnabled && attachment.Visibility == Visibility.Visible,
@@ -492,6 +502,8 @@ internal static partial class Program
                 var interrupt = Control<Button>("InterruptAiButton");
                 PumpUntil(() => interrupt.IsEnabled && Control<Border>("AgentProgressPanel").Visibility == Visibility.Visible,
                     "the room offers interruption while a reply is running");
+                Check(!Control<Button>("NewConversationButton").IsEnabled,
+                    "a new conversation cannot replace the context of an active reply");
                 Click("InterruptAiButton");
                 PumpUntil(() => interrupt.Visibility == Visibility.Collapsed &&
                     Control<Border>("AgentProgressPanel").Visibility == Visibility.Collapsed,
@@ -613,7 +625,11 @@ internal static partial class Program
             owner: "我", inTeam: true);
         store.AddAgent(project.Id, "DeepSeek", "deepseek", model: DeepSeekRoomConnector.Model, owner: "我", inTeam: true);
         store.Append(project.Id, "我", "@Codex 看一下这次发布前还有哪些地方需要检查？", [agent.Name], null);
-        store.Append(project.Id, agent.Name, "我先核对安装后的首次启动、旧版配置迁移，以及不同窗口宽度下的布局。", [], null, "gpt-6");
+        store.Append(project.Id, agent.Name,
+            "**发布前检查**\n\n先核对安装后的首次启动和旧版配置迁移，再检查不同窗口宽度下的房间列表、成员面板和消息区。"
+            + "\n\n1. 确认旧房间与草稿仍能加载。\n2. @我 运行 `--chat-room-tests` 验证消息复制和协作入口。",
+            ["我"], null, "gpt-6");
+        store.Append(project.Id, "我", "好", [], null);
         var window = new GroupChatWindow(Path.Combine(path, "config.json"),
             (_, _, _) => throw new InvalidOperationException("Unexpected shared server"), store);
         try
@@ -652,6 +668,15 @@ internal static partial class Program
                   messages.ActualWidth > 600 && messages.ActualHeight > 390,
                 "wide chat shows both sidebars while reserving most of the window for messages");
             Preview("chat-wide.png", 1200, 735);
+            var nightBackground = ((SolidColorBrush)root.GetValue(Panel.BackgroundProperty)).Color;
+            window.ApplyTheme(ThemeModes.Light);
+            Layout(1200, 735);
+            Check(((SolidColorBrush)root.GetValue(Panel.BackgroundProperty)).Color != nightBackground &&
+                  ((SolidColorBrush)Control<Border>("RoomRail").Background).Color ==
+                  ((SolidColorBrush)window.FindResource("Panel")).Color,
+                "changing the theme repaints the already open conversation and sidebar");
+            Preview("chat-light.png", 1200, 735);
+            window.ApplyTheme(ThemeModes.Dark);
 
             var input = Control<TextBox>("InputBox");
             input.Text = "还需要检查更新入口。";
@@ -668,6 +693,35 @@ internal static partial class Program
                 "room navigation marks a room with an unsent draft");
             rooms.SelectedItem = rooms.Items.OfType<GroupChatWindow.RoomNavigationItem>().Single(room => room.Id == project.Id);
             Check(input.Text == "还需要检查更新入口。", "entering the marked room restores its draft");
+            var previousMessages = store.Read(project.Id, 0).Messages.Count;
+            var conversationButton = Control<Button>("NewConversationButton");
+            Check(conversationButton.IsVisible || conversationButton.Visibility == Visibility.Visible,
+                "local rooms display the new conversation action");
+            Click("NewConversationButton");
+            Click("NewConversationButton");
+            Check(store.Read(project.Id, 0).Messages.Count == previousMessages + 1 &&
+                  Control<ListBox>("MessageList").Items.OfType<GroupChatWindow.RoomRow>().Count(row => row.StartsConversation) == 1 &&
+                  Control<ListBox>("MessageList").Items.Count == 1 && input.Text.Length == 0,
+                "starting a conversation opens a separate timeline and draft");
+            var newConversation = store.ActiveConversation(project.Id);
+            input.Text = "新对话草稿";
+            Click("QuoteConversationButton");
+            var quoteMenu = Control<Button>("QuoteConversationButton").ContextMenu;
+            ((MenuItem)quoteMenu.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            quoteMenu.IsOpen = false;
+            Check(((TextBlock)window.FindName("QuoteExcerpt")).Text.Contains("发布前检查") && input.Text == "新对话草稿",
+                "quoting another conversation previews its prior messages without changing the current draft");
+            Layout(1200, 735);
+            Preview("chat-new-conversation.png", 1200, 735);
+            var conversationBox = Control<ComboBox>("ConversationBox");
+            conversationBox.SelectedValue = 0L;
+            Check(Control<ListBox>("MessageList").Items.Count == previousMessages && input.Text == "还需要检查更新入口。" &&
+                  Control<Border>("QuotePanel").Visibility == Visibility.Collapsed,
+                "switching back restores the old timeline and its own draft");
+            conversationBox.SelectedValue = newConversation;
+            Check(input.Text == "新对话草稿" && Control<Border>("QuotePanel").Visibility == Visibility.Visible,
+                "returning to the new conversation restores its separate draft and conversation quote");
+            conversationBox.SelectedValue = 0L;
 
             Layout(760, 540);
             Check(roomRail.Visibility == Visibility.Visible && memberRail.Visibility == Visibility.Collapsed
@@ -728,6 +782,193 @@ internal static partial class Program
                 "stopping before the Codex start response still interrupts the exact turn without posting a reply");
         });
 
+    private static Task VerifyRoomInactivityTimeoutAsync() =>
+        WithConnectionFixtureAsync("chat-progress", async (client, directory) =>
+        {
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var store = new LocalChatStore(Path.Combine(directory, "rooms"));
+            using var room = store.Open("main");
+            var agent = store.AddAgent(room.Id, "Codex", "codex");
+            var prompt = store.Append(room.Id, "Tester", "@Codex", [agent.Name], null);
+            var connector = new CodexRoomConnector(client, inactivityTimeout: TimeSpan.FromSeconds(2));
+            var progress = new List<string>();
+            await connector.ReplyAsync(room, agent, prompt, stop.Token, progress.Add);
+            Check(store.Read(room.Id, 0).Messages.Last().Text == "房间内的实际回复" &&
+                  progress.Count == 8 && progress.All(text => text == "working"),
+                "matching turn progress keeps a reply alive beyond the idle timeout and unrelated progress is ignored");
+        });
+
+    private static void VerifySelectableMessageBody(GroupChatWindow window, ListBox messages)
+    {
+        var bubble = new ContentPresenter { Content = messages.Items[0], ContentTemplate = messages.ItemTemplate };
+        bubble.Resources.MergedDictionaries.Add(window.Resources);
+        bubble.Measure(new Size(540, 500));
+        bubble.Arrange(new Rect(0, 0, 540, 500));
+
+        static RichTextBox? FindBody(DependencyObject parent)
+        {
+            if (parent is RichTextBox box) return box;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (FindBody(VisualTreeHelper.GetChild(parent, i)) is { } child) return child;
+            return null;
+        }
+
+        var body = FindBody(bubble) ?? throw new InvalidOperationException("The message template has no selectable body.");
+        var copy = System.Windows.Input.ApplicationCommands.Copy;
+        body.GetBindingExpression(MessageTextFormat.SourceProperty)?.UpdateTarget();
+        Check(body.IsReadOnly && MessageTextFormat.GetSource(body) == ((GroupChatWindow.RoomRow)messages.Items[0]).Text,
+            "the message template binds a read-only body");
+        Check(body.ActualWidth < 160 && body.ActualWidth > 10, "a short message body sizes to its text");
+        Check(!copy.CanExecute(null, body), "selection copy is disabled before selecting text");
+
+        MessageTextFormat.SetSource(body, "**Before** https://example.test/a(a)). and http://[--\n\n```csharp\n    var x = 1;\n```\nAfter");
+        var paragraph = (System.Windows.Documents.Paragraph)body.Document.Blocks.FirstBlock;
+        var link = paragraph.Inlines.OfType<System.Windows.Documents.Hyperlink>().Single();
+        var code = paragraph.Inlines.OfType<System.Windows.Documents.Run>().Single(run => run.Text == "    var x = 1;");
+        body.Selection.Select(code.ContentStart, code.ContentEnd);
+        Check(body.Selection.Text == "    var x = 1;" && copy.CanExecute(null, body),
+            "selecting a code fragment preserves indentation and enables the Copy command");
+        var displayed = new System.Windows.Documents.TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
+        Check(link.NavigateUri.AbsoluteUri == "https://example.test/a(a)" &&
+              link.TextDecorations.Count > 0 && link.FontWeight == FontWeights.SemiBold &&
+              displayed.Replace("\r\n", "\n").Contains("http://[--\n\n    var x = 1;\nAfter"),
+            "formatted message text preserves balanced URL punctuation and line breaks");
+        Check(paragraph.Inlines.FirstInline is System.Windows.Documents.Bold && displayed.StartsWith("Before "),
+            "bold markers render as emphasis while the selectable text stays clean");
+        var darkLink = ((SolidColorBrush)link.Foreground).Color;
+        var darkCode = ((SolidColorBrush)code.Background).Color;
+        window.ApplyTheme(ThemeModes.Light);
+        Check(((SolidColorBrush)link.Foreground).Color != darkLink && ((SolidColorBrush)code.Background).Color != darkCode &&
+              body.Selection.Text == "    var x = 1;",
+            "the same rich-text runs and selection update in place when the chat theme changes");
+
+        static double Luminance(Color color)
+        {
+            static double Linear(byte channel)
+            {
+                var value = channel / 255d;
+                return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+            }
+            return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+        }
+
+        static double Contrast(Color foreground, Color background)
+        {
+            var first = Luminance(foreground);
+            var second = Luminance(background);
+            return (Math.Max(first, second) + 0.05) / (Math.Min(first, second) + 0.05);
+        }
+
+        Color ThemeColor(string key) => ((SolidColorBrush)window.FindResource(key)).Color;
+        bool ReadableSelection(string foreground, string background)
+        {
+            var overlay = ((SolidColorBrush)body.SelectionBrush).Color;
+            Color Composite(Color baseColor)
+            {
+                byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * body.SelectionOpacity);
+                return Color.FromRgb(Mix(baseColor.R, overlay.R), Mix(baseColor.G, overlay.G), Mix(baseColor.B, overlay.B));
+            }
+            var surface = ThemeColor(background);
+            return Contrast(Composite(ThemeColor(foreground)), Composite(surface)) >= 4.5 &&
+                   Contrast(Composite(surface), surface) >= 1.2;
+        }
+
+        foreach (var theme in new[] { ThemeModes.Light, ThemeModes.Dark })
+        {
+            window.ApplyTheme(theme);
+            Check(Contrast(ThemeColor("ChatLink"), ThemeColor("PanelRaised")) >= 7 &&
+                  Contrast(ThemeColor("ChatLink"), ThemeColor("ChatOutgoingSurface")) >= 7 &&
+                  Contrast(ThemeColor("ChatLink"), ThemeColor("ChatMentionSurface")) >= 7 &&
+                  ReadableSelection("Ink", "PanelRaised") &&
+                  ReadableSelection("ChatCodeInk", "ChatCodeSurface") &&
+                  ReadableSelection("ChatLink", "ChatOutgoingSurface") &&
+                  ReadableSelection("ChatMention", "ChatMentionSurface"),
+                $"the {theme} theme keeps foreground glyphs readable after the selection overlay is composited");
+
+            // WPF paints the RichTextBox selection adorner over the already-rendered text.
+            bubble.Measure(new Size(540, 180));
+            bubble.Arrange(new Rect(0, 0, 540, 180));
+            var first = code.ContentStart.GetCharacterRect(System.Windows.Documents.LogicalDirection.Forward);
+            var last = code.ContentEnd.GetCharacterRect(System.Windows.Documents.LogicalDirection.Backward);
+            var selected = body.TransformToAncestor(bubble).TransformBounds(Rect.Union(first, last));
+            Check(selected.Width > 35 && selected.Height > 10, "the selected code range has visible glyph bounds");
+            var messageBitmap = new RenderTargetBitmap(540, 180, 96, 96, PixelFormats.Pbgra32);
+            messageBitmap.Render(bubble);
+            var sample = new DrawingVisual();
+            using (var drawing = sample.RenderOpen())
+            {
+                var bounds = new Rect(0, 0, 540, 180);
+                drawing.DrawRectangle((Brush)window.FindResource("AppBackground"), null, bounds);
+                drawing.DrawImage(messageBitmap, bounds);
+                drawing.PushOpacity(body.SelectionOpacity);
+                drawing.DrawRectangle(body.SelectionBrush, null, selected);
+                drawing.Pop();
+            }
+            var bitmap = new RenderTargetBitmap(540, 180, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(sample);
+            var scan = new Int32Rect((int)Math.Ceiling(selected.Left) + 2, (int)Math.Ceiling(selected.Top) + 2,
+                (int)selected.Width - 5, (int)selected.Height - 5);
+            var pixels = new byte[scan.Width * scan.Height * 4];
+            bitmap.CopyPixels(scan, pixels, scan.Width * 4, 0);
+            // The first character is an indented space, giving us a selection-background pixel.
+            var center = (scan.Height / 2) * scan.Width * 4;
+            var background = Color.FromRgb(pixels[center + 2], pixels[center + 1], pixels[center]);
+            if (Environment.GetEnvironmentVariable("AIMASTER_CHAT_PREVIEW_DIR") is { Length: > 0 } output)
+            {
+                Directory.CreateDirectory(output);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var file = File.Create(Path.Combine(output, $"chat-selection-{theme}.png"));
+                encoder.Save(file);
+            }
+            Check(Enumerable.Range(0, scan.Width * scan.Height).Any(index =>
+            {
+                var pixel = index * 4;
+                return Contrast(Color.FromRgb(pixels[pixel + 2], pixels[pixel + 1], pixels[pixel]), background) >= 4.5;
+            }), $"rendered {theme} selection keeps visible code glyphs");
+        }
+        MessageTextFormat.SetSource(body, "Next message");
+        Check(body.Selection.IsEmpty, "rebinding a recycled message body clears its selection");
+
+        var menu = body.ContextMenu;
+        menu.Resources.MergedDictionaries.Add(window.Resources);
+        menu.PlacementTarget = body;
+        menu.ApplyTemplate();
+        menu.Measure(new Size(220, 200));
+        menu.Arrange(new Rect(0, 0, 220, menu.DesiredSize.Height));
+        Check(VisualTreeHelper.GetChild(menu, 0) is Border &&
+              menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "引用回复")).IsEnabled,
+            "the message context menu has themed chrome and an enabled quote action");
+        var quoteAction = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "引用回复"));
+        quoteAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(((TextBlock)window.FindName("QuoteExcerpt")).Text == "hello @Tester",
+            "quoting without a selection uses the whole original message");
+        ((Button)window.FindName("RemoveQuoteButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(((Border)window.FindName("QuotePanel")).Visibility == Visibility.Collapsed,
+            "canceling the quote removes it from the composer");
+
+        MessageTextFormat.SetSource(body, "hello @Tester");
+        var original = (System.Windows.Documents.Run)((System.Windows.Documents.Paragraph)body.Document.Blocks.FirstBlock).Inlines.FirstInline;
+        body.Selection.Select(original.ContentStart.GetPositionAtOffset(1), body.Document.ContentEnd);
+        quoteAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+        if (Environment.GetEnvironmentVariable("AIMASTER_CHAT_PREVIEW_DIR") is { Length: > 0 } menuOutput)
+        {
+            Directory.CreateDirectory(menuOutput);
+            foreach (var theme in new[] { ThemeModes.Light, ThemeModes.Dark })
+            {
+                window.ApplyTheme(theme);
+                menu.UpdateLayout();
+                var bitmap = new RenderTargetBitmap(220, (int)Math.Ceiling(menu.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(menu);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var file = File.Create(Path.Combine(menuOutput, $"chat-menu-{theme}.png"));
+                encoder.Save(file);
+            }
+        }
+    }
+
     private static async Task VerifyRoomAgentsAsync()
     {
         await WithConnectionFixtureAsync("chat-room", async (client, directory) =>
@@ -784,7 +1025,8 @@ internal static partial class Program
 
             var deepSeek = store.AddAgent(info.Id, "DeepSeek", "deepseek", model: DeepSeekRoomConnector.Model);
             var cloudPrompt = store.Append(info.Id, "Tester", "@DeepSeek 看附件", [deepSeek.Name], [attachment]);
-            using var http = new HttpClient(new ChatDeepSeekFixture());
+            var cloud = new ChatDeepSeekFixture();
+            using var http = new HttpClient(cloud);
             var deepSeekConnector = new DeepSeekRoomConnector(http);
             var cloudCatalog = await deepSeekConnector.ListModelsAsync("fixture-key", CancellationToken.None);
             Check(cloudCatalog.Single() is { Id: "cloud-model", Label: "Cloud Model · cloud-model" },
@@ -792,14 +1034,55 @@ internal static partial class Program
             await deepSeekConnector.ReplyAsync(room, deepSeek, cloudPrompt, "fixture-key", CancellationToken.None);
             Check(store.Read(info.Id, 0).Messages.Last() is { From: "DeepSeek", Text: "DeepSeek 房间回复" },
                 "DeepSeek posts its API response to the same local room");
-            store.RemoveAgent(info.Id, deepSeek.Name);
-            Check(store.Agents(info.Id).Count == 2 && store.State(info.Id).Members.Count == 2,
+
+            var boundary = store.StartConversation(info.Id);
+            var reset = store.Agents(info.Id).Single(member => member.MemberId == destination.MemberId);
+            var reloaded = new LocalChatStore(Path.Combine(directory, "rooms"));
+            Check(boundary.StartsConversation && reloaded.Read(info.Id, 0).Messages.Any(message => message.Id == prompt.Id) &&
+                  reloaded.ReadConversation(info.Id, boundary.Id).Count == 0 &&
+                  reset is { SourceThreadId: null, ThreadId: null, LastMessageId: 0, WriteAccess: true } &&
+                  reset.AdditionalProjectDirectories!.SequenceEqual([related]),
+                "the conversation boundary persists alongside old messages and clears sessions while preserving project permissions");
+            store.Append(info.Id, "Tester", "只属于新对话的背景", [], null);
+            var nextPrompt = store.Append(info.Id, "Tester", "@历史助手 看新任务", [destination.Name], []);
+            await connector.ReplyAsync(room, destination, nextPrompt, CancellationToken.None);
+            calls = Directory.GetFiles(directory, "*.requests").SelectMany(File.ReadAllLines).ToList();
+            using var nextParameters = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "chat-turn.json")));
+            var nextText = nextParameters.RootElement.GetProperty("input")[0].GetProperty("text").GetString()!;
+            Check(calls.TakeLast(2).SequenceEqual(["thread/start", "turn/start"]) &&
+                  nextText.Contains("只属于新对话的背景") && !nextText.Contains("看附件") && !nextText.Contains("新对话\n"),
+                "Codex starts a fresh native thread and receives only messages inside the new conversation");
+            var nextCloudPrompt = store.Append(info.Id, "Tester", "@DeepSeek 新讨论", [deepSeek.Name], [attachment]);
+            await deepSeekConnector.ReplyAsync(room, deepSeek, nextCloudPrompt, "fixture-key", CancellationToken.None);
+            Check(cloud.LastContext.Contains("只属于新对话的背景") && !cloud.LastContext.Contains("看附件"),
+                "DeepSeek API also excludes all messages before the conversation boundary");
+            store.SelectConversation(info.Id, 0);
+            var resumed = store.Agents(info.Id).Single(member => member.MemberId == destination.MemberId);
+            var resumePrompt = store.Append(info.Id, "Tester", "@历史助手 继续原来的任务", [destination.Name], []);
+            await connector.ReplyAsync(room, destination, resumePrompt, CancellationToken.None);
+            calls = Directory.GetFiles(directory, "*.requests").SelectMany(File.ReadAllLines).ToList();
+            using var resumeParameters = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "chat-turn.json")));
+            var resumeText = resumeParameters.RootElement.GetProperty("input")[0].GetProperty("text").GetString()!;
+            Check(resumed.ThreadId == "room-fork-1" && calls.TakeLast(2).SequenceEqual(["thread/resume", "turn/start"]) &&
+                  resumeText.Contains("看附件") && !resumeText.Contains("只属于新对话的背景"),
+                "returning to the original conversation resumes the original Codex thread and context");
+            var reopened = new LocalChatStore(Path.Combine(directory, "rooms"));
+            Check(reopened.ActiveConversation(info.Id) == 0 && reopened.Conversations(info.Id).Count == 2,
+                "the selected conversation and other conversation survive reopening the room");
+            reopened.SelectConversation(info.Id, boundary.Id);
+            Check(reopened.Agents(info.Id).Single(member => member.MemberId == destination.MemberId).ThreadId == "room-native-1" &&
+                  reopened.ReadConversation(info.Id, long.MaxValue).All(message => message.ConversationId == boundary.Id),
+                "a restarted room can switch back to the new conversation and restore its separate native session");
+            reopened.RemoveAgent(info.Id, deepSeek.Name);
+            Check(reopened.Agents(info.Id).Count == 2 && reopened.State(info.Id).Members.Count == 2,
                 "removing an AI updates both persisted membership and dispatch configuration");
         });
     }
 
     private sealed class ChatDeepSeekFixture : HttpMessageHandler
     {
+        internal string LastContext { get; private set; } = string.Empty;
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/models")
@@ -813,6 +1096,7 @@ internal static partial class Program
             }
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
             var parts = body.RootElement.GetProperty("messages")[1].GetProperty("content");
+            LastContext = parts[0].GetProperty("text").GetString() ?? string.Empty;
             Check(request.RequestUri?.AbsoluteUri == "https://api.deepseek.com/chat/completions"
                   && request.Headers.Authorization?.Parameter == "fixture-key"
                   && parts[1].GetProperty("text").GetString()!.Contains("fixture file"),
@@ -838,7 +1122,7 @@ internal static partial class Program
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             const string backlog = """
-                data: {"method":"room/backlog","params":{"messages":[{"id":1,"from":"Agent Smith","text":"hello","mentions":[],"at":1760000000000,"model":"fixture-model"},{"id":2,"from":"Tester","text":"world","mentions":[],"at":1760000001000}]}}
+                data: {"method":"room/backlog","params":{"messages":[{"id":1,"from":"Agent Smith","text":"hello @Tester","mentions":[],"at":1760000000000,"model":"fixture-model"},{"id":2,"from":"Tester","text":"world","mentions":[],"at":1760000001000}]}}
                 """;
             switch (request.RequestUri!.AbsolutePath)
             {

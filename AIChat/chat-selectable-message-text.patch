@@ -1,0 +1,232 @@
+diff --git a/GroupChatWindow.xaml b/GroupChatWindow.xaml
+index 864b6d1..b11d56a 100644
+--- a/GroupChatWindow.xaml
++++ b/GroupChatWindow.xaml
+@@ -725,11 +725,37 @@
+                                                        FontSize="10.5" Margin="7,0,0,0" Opacity="0.85"
+                                                        Visibility="{Binding ModelBadgeVisibility}"/>
+                                         </WrapPanel>
+-                                        <TextBlock local:MessageTextFormat.Source="{Binding Text}"
+-                                                   Foreground="{StaticResource Ink}" FontSize="14"
+-                                                   LineHeight="22" LineStackingStrategy="BlockLineHeight"
+-                                                   TextWrapping="Wrap" TextOptions.TextFormattingMode="Display"
+-                                                   Visibility="{Binding TextVisibility}"/>
++                                        <RichTextBox local:MessageTextFormat.Source="{Binding Text}"
++                                                     Foreground="{StaticResource Ink}" FontSize="14"
++                                                     Background="Transparent" BorderThickness="0" Padding="0"
++                                                     IsReadOnly="True" IsDocumentEnabled="True" IsUndoEnabled="False"
++                                                     IsInactiveSelectionHighlightEnabled="True" SelectionBrush="#5F88E5"
++                                                     TextOptions.TextFormattingMode="Display"
++                                                     Visibility="{Binding TextVisibility}">
++                                            <RichTextBox.Template>
++                                                <ControlTemplate TargetType="RichTextBox">
++                                                    <Border Background="{TemplateBinding Background}">
++                                                        <AdornerDecorator x:Name="PART_ContentHost"/>
++                                                    </Border>
++                                                </ControlTemplate>
++                                            </RichTextBox.Template>
++                                            <RichTextBox.CommandBindings>
++                                                <CommandBinding Command="ApplicationCommands.Copy"
++                                                                CanExecute="CopyMessageSelection_CanExecute"
++                                                                Executed="CopyMessageSelection_Executed"/>
++                                            </RichTextBox.CommandBindings>
++                                            <RichTextBox.ContextMenu>
++                                                <ContextMenu>
++                                                    <MenuItem Header="复制选中文本"
++                                                              Command="ApplicationCommands.Copy"
++                                                              CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
++                                                    <MenuItem Header="复制整条消息" Click="CopyMessage_Click"/>
++                                                    <MenuItem Header="提及发送者" Click="MentionMessageSender_Click"
++                                                              Visibility="{Binding PlacementTarget.DataContext.MentionSenderVisibility,
++                                                                  RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
++                                                </ContextMenu>
++                                            </RichTextBox.ContextMenu>
++                                        </RichTextBox>
+                                         <Image Source="{Binding ImageSource}" MaxWidth="320" MaxHeight="320"
+                                                Stretch="Uniform" Margin="0,4,0,0" RenderOptions.BitmapScalingMode="HighQuality"
+                                                Visibility="{Binding ImageVisibility}"/>
+diff --git a/GroupChatWindow.xaml.cs b/GroupChatWindow.xaml.cs
+index b5a412d..6c2ea62 100644
+--- a/GroupChatWindow.xaml.cs
++++ b/GroupChatWindow.xaml.cs
+@@ -1047,6 +1047,19 @@ public partial class GroupChatWindow : Window
+         sender is MenuItem item && ItemsControl.ItemsControlFromItemContainer(item) is ContextMenu
+             { PlacementTarget: FrameworkElement { DataContext: RoomRow row } } ? row : null;
+ 
++    private void CopyMessageSelection_CanExecute(object sender, CanExecuteRoutedEventArgs e)
++    {
++        e.CanExecute = sender is RichTextBox box && !box.Selection.IsEmpty;
++        e.Handled = true;
++    }
++
++    private async void CopyMessageSelection_Executed(object sender, ExecutedRoutedEventArgs e)
++    {
++        e.Handled = true;
++        if (sender is RichTextBox box && !box.Selection.IsEmpty)
++            await CopyChatTextAsync(box.Selection.Text, "已复制选中文本。", _windowLifetime.Token);
++    }
++
+     private async void CopyMessage_Click(object sender, RoutedEventArgs e)
+     {
+         if (GetContextMessage(sender) is not { } row) return;
+diff --git a/MessageTextFormat.cs b/MessageTextFormat.cs
+index 0bbd29c..ea58877 100644
+--- a/MessageTextFormat.cs
++++ b/MessageTextFormat.cs
+@@ -1,5 +1,4 @@
+ using System;
+-using System.Collections.Generic;
+ using System.ComponentModel;
+ using System.Diagnostics;
+ using System.Text.RegularExpressions;
+@@ -7,6 +6,7 @@ using System.Windows;
+ using System.Windows.Controls;
+ using System.Windows.Documents;
+ using System.Windows.Input;
++using System.Windows.Navigation;
+ using System.Windows.Media;
+ 
+ namespace AIMaster
+@@ -14,7 +14,7 @@ namespace AIMaster
+     /// <summary>
+     /// Renders chat message bodies with a readable typographic hierarchy: bare URLs become links,
+     /// @mentions are emphasized, inline and fenced code use a monospace face. Attached to a
+-    /// <see cref="TextBlock"/> through <see cref="SourceProperty"/> so message templates stay declarative.
++    /// <see cref="RichTextBox"/> through <see cref="SourceProperty"/> so message templates stay declarative.
+     /// </summary>
+     public static class MessageTextFormat
+     {
+@@ -43,44 +43,38 @@ namespace AIMaster
+ 
+         private static void OnSourceChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
+         {
+-            if (element is not TextBlock block) return;
+-            block.Inlines.Clear();
+-            if (args.NewValue is string { Length: > 0 } text) Append(block.Inlines, text);
++            if (element is not RichTextBox box) return;
++
++            var paragraph = new Paragraph
++            {
++                Margin = new Thickness(0),
++                LineHeight = 22,
++                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
++            };
++            if (args.NewValue is string { Length: > 0 } text) Append(paragraph.Inlines, text);
++            box.Document = new FlowDocument(paragraph) { PagePadding = new Thickness(0) };
+         }
+ 
+         private static void Append(InlineCollection inlines, string text)
+         {
+-            var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+-            var prose = new List<string>();
+             var inFence = false;
+-            foreach (var line in lines)
++            var hasLine = false;
++            foreach (var line in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+             {
+-                if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
++                var trimmed = line.Trim();
++                if ((!inFence && trimmed.StartsWith("```", StringComparison.Ordinal)) || (inFence && trimmed == "```"))
+                 {
+-                    FlushProse(inlines, prose);
+                     inFence = !inFence;
+                     continue;
+                 }
++
++                if (hasLine) inlines.Add(new LineBreak());
++                hasLine = true;
+                 if (inFence)
+-                {
+                     inlines.Add(new Run(line) { FontFamily = CodeFont, Background = CodeSurface, Foreground = CodeInk });
+-                    inlines.Add(new LineBreak());
+-                    continue;
+-                }
+-                prose.Add(line);
+-            }
+-            FlushProse(inlines, prose);
+-        }
+-
+-        private static void FlushProse(InlineCollection inlines, List<string> prose)
+-        {
+-            if (prose.Count == 0) return;
+-            for (var index = 0; index < prose.Count; index++)
+-            {
+-                AppendProseLine(inlines, prose[index]);
+-                if (index < prose.Count - 1) inlines.Add(new LineBreak());
++                else
++                    AppendProseLine(inlines, line);
+             }
+-            prose.Clear();
+         }
+ 
+         private static void AppendProseLine(InlineCollection inlines, string line)
+@@ -92,11 +86,13 @@ namespace AIMaster
+                 var token = match.Value;
+                 if (token.StartsWith("http", StringComparison.Ordinal))
+                 {
+-                    var url = token.TrimEnd(UrlTrailingPunctuation);
+-                    if (url.Length > "https://".Length) inlines.Add(CreateLink(url));
++                    var url = TrimUrl(token);
++                    if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
++                    {
++                        inlines.Add(CreateLink(url, uri));
++                        if (url.Length < token.Length) inlines.Add(new Run(token[url.Length..]));
++                    }
+                     else inlines.Add(new Run(token));
+-                    var tail = token[url.Length..];
+-                    if (tail.Length > 0) inlines.Add(new Run(tail));
+                 }
+                 else if (token[0] == '@')
+                 {
+@@ -112,7 +108,29 @@ namespace AIMaster
+             if (cursor < line.Length) inlines.Add(new Run(line[cursor..]));
+         }
+ 
+-        private static Hyperlink CreateLink(string url)
++        private static string TrimUrl(string token)
++        {
++            var end = token.Length;
++            while (end > 0 && Array.IndexOf(UrlTrailingPunctuation, token[end - 1]) >= 0)
++            {
++                var closing = token[end - 1];
++                var opening = closing switch { ')' => '(', ']' => '[', '}' => '{', _ => '\0' };
++                if (opening != '\0')
++                {
++                    var balance = 0;
++                    foreach (var character in token.AsSpan(0, end))
++                    {
++                        if (character == opening) balance++;
++                        else if (character == closing) balance--;
++                    }
++                    if (balance >= 0) break;
++                }
++                end--;
++            }
++            return token[..end];
++        }
++
++        private static Hyperlink CreateLink(string url, Uri uri)
+         {
+             var link = new Hyperlink(new Run(url))
+             {
+@@ -120,12 +138,18 @@ namespace AIMaster
+                 TextDecorations = null,
+                 Cursor = Cursors.Hand,
+                 ToolTip = url,
+-                NavigateUri = new Uri(url)
++                NavigateUri = uri
+             };
+-            link.RequestNavigate += (_, args) => { OpenUrl(args.Uri); args.Handled = true; };
++            link.RequestNavigate += OnLinkNavigate;
+             return link;
+         }
+ 
++        private static void OnLinkNavigate(object sender, RequestNavigateEventArgs args)
++        {
++            args.Handled = true;
++            OpenUrl(args.Uri);
++        }
++
+         private static void OpenUrl(Uri uri)
+         {
+             if (uri.Scheme is not ("http" or "https")) return;

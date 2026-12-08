@@ -14,6 +14,24 @@ public static class ThemeModes
 
 public static class ThemeService
 {
+    private static readonly (string Key, string Dark, string Light)[] ChatPalette =
+    [
+        ("ChatAccent", "#4169D8", "#2652B8"),
+        ("ChatFocus", "#A4BBFF", "#385EB8"),
+        ("ChatSelectedSurface", "#2A3A59", "#DCE8FB"),
+        ("ChatOutgoingSurface", "#243655", "#E6EFFD"),
+        ("ChatMentionSurface", "#262D43", "#FFF2D7"),
+        ("ChatSelection", "#3757A0", "#244392"),
+        ("ChatSelectionText", "#FFFFFF", "#FFFFFF"),
+        ("ChatMessageSelection", "#426ABE", "#7196D4"),
+        ("ChatLink", "#D5E6FF", "#123A7A"),
+        ("ChatMention", "#C5D8FF", "#173A79"),
+        ("ChatCodeSurface", "#101724", "#E4EBF5"),
+        ("ChatCodeInk", "#E0EAFC", "#203857"),
+        ("ChatScrim", "#99101520", "#66445C7B"),
+        ("ChatDropSurface", "#EB273D62", "#F2E2EBFB"),
+    ];
+
     private static readonly IReadOnlyDictionary<string, string> DarkPalette =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -104,12 +122,23 @@ public static class ThemeService
     {
         var palette = ThemeModes.Normalize(theme) == ThemeModes.Light ? LightPalette : DarkPalette;
         foreach (var (key, value) in palette)
-        {
-            var color = (Color)ColorConverter.ConvertFromString(value);
-            if (resources[key] is SolidColorBrush existing && !existing.IsFrozen)
-                existing.Color = color;
-            else
-                resources[key] = new SolidColorBrush(color);
-        }
+            SetBrush(resources, key, value);
+    }
+
+    internal static void ApplyChat(ResourceDictionary resources, string? theme)
+    {
+        Apply(resources, theme);
+        var light = ThemeModes.Normalize(theme) == ThemeModes.Light;
+        foreach (var (key, darkColor, lightColor) in ChatPalette)
+            SetBrush(resources, key, light ? lightColor : darkColor);
+    }
+
+    private static void SetBrush(ResourceDictionary resources, string key, string value)
+    {
+        var color = (Color)ColorConverter.ConvertFromString(value);
+        if (resources[key] is SolidColorBrush existing && !existing.IsFrozen)
+            existing.Color = color;
+        else
+            resources[key] = new SolidColorBrush(color);
     }
 }

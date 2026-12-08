@@ -21,6 +21,7 @@ public partial class GroupChatWindow : Window
     private static GroupChatWindow? _instance;
     private const string TokenPurpose = "AIMaster.ChatRoom.v1";
     private const string LocalAddress = "local://aimaster";
+    private const int QuoteExcerptLimit = 360;
     private static readonly string ChatConfigPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIMaster", "room-chat.json");
     private static readonly LocalChatStore LocalRooms = new(Path.Combine(Path.GetDirectoryName(ChatConfigPath)!, "chat-rooms"));
@@ -30,7 +31,8 @@ public partial class GroupChatWindow : Window
     private readonly ObservableCollection<MemberRow> _members = new();
     private readonly HashSet<long> _seen = new();
     private readonly ICollectionView _messageView;
-    private readonly Dictionary<ChatProfile, Draft> _drafts = new();
+    private readonly Dictionary<(ChatProfile Profile, long Conversation), Draft> _drafts = new();
+    private long _conversationId;
     private readonly DispatcherTimer _membersTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly string _configPath;
     private readonly Func<string, string, string, IRoomChatClient> _createClient;
@@ -78,6 +80,7 @@ public partial class GroupChatWindow : Window
         LocalChatStore? localRooms = null)
     {
         InitializeComponent();
+        ApplyTheme((WpfApplication.Current as App)?.ReadSavedTheme());
         InitializeAgentProgress();
         _messageView = CollectionViewSource.GetDefaultView(_rows);
         _messageView.Filter = item => MatchesSearch((RoomRow)item);
@@ -98,6 +101,10 @@ public partial class GroupChatWindow : Window
 
     private void UpdateChatTitle(object? sender, EventArgs e) =>
         ChatHeading.Text = Title = LocalizationService.L("AI聊天室", "AI Chat Room");
+
+    internal void ApplyTheme(string? theme) => ThemeService.ApplyChat(Resources, theme);
+
+    internal static void ApplySavedTheme(string theme) => _instance?.ApplyTheme(theme);
 
     public static void ShowOrActivate()
     {
@@ -264,7 +271,7 @@ public partial class GroupChatWindow : Window
         _receivedBacklog = false;
         _unread = 0;
         ShowNotice();
-        SetStatus("正在连接…", 0xF2, 0xB9, 0x5F);
+        SetStatus("正在连接…", "Warning");
         UpdateActions();
         CloseCollaborationPanel();
         MemberCount.Text = "连接中…";
@@ -294,7 +301,7 @@ public partial class GroupChatWindow : Window
                 requested = requested with { RoomId = rooms[0].Id };
                 client = _client = OpenClient(requested);
             }
-            SwitchDraft(requested);
+            SwitchDraft(requested, client is LocalChatRoom local ? local.Store.ActiveConversation(local.Id) : 0);
             if (!await client.JoinAsync(_me, setup.Token)) throw new HttpRequestException("加入房间失败，请检查服务地址和口令");
             await SyncPresenceAsync(client, setup.Token);
             var state = await client.GetStateAsync(setup.Token);
@@ -303,7 +310,7 @@ public partial class GroupChatWindow : Window
 
             RoomTitle.Text = string.IsNullOrWhiteSpace(state.Room) ? requested.RoomId : state.Room;
             _joined = true;
-            SetStatus(requested.IsLocal ? "本机房间" : "已加入共享房间", 0x47, 0xD7, 0xAC);
+            SetStatus(requested.IsLocal ? "本机房间" : "已加入共享房间", "Signal");
             ApplyMembers(state);
             UpdateCollaborationBadge();
             ApplyRooms(rooms.Count == 0 ? [new RoomInfo(requested.RoomId, RoomTitle.Text, 0, 0)] : rooms);
@@ -320,7 +327,7 @@ public partial class GroupChatWindow : Window
             MemberCount.Text = "未连接";
             SettingsPanel.Visibility = Visibility.Visible;
             var detail = setup.IsCancellationRequested ? "共享服务响应超时" : ex.Message;
-            SetStatus("连接失败：" + detail, 0xF0, 0x6B, 0x78);
+            SetStatus("连接失败：" + detail, "Danger");
             SetInlineNotice(SettingsNotice, detail);
         }
         finally
@@ -351,14 +358,16 @@ public partial class GroupChatWindow : Window
         return client;
     }
 
-    private void SwitchDraft(ChatProfile profile)
+    private void SwitchDraft(ChatProfile profile, long conversation)
     {
-        if (_profile == profile) return;
+        if (_profile == profile && _conversationId == conversation) return;
         _draft.Text = InputBox.Text;
-        if (!_drafts.TryGetValue(profile, out var draft))
-            _drafts[profile] = draft = _profile is null ? _draft : new Draft();
+        var key = (profile, conversation);
+        if (!_drafts.TryGetValue(key, out var draft))
+            _drafts[key] = draft = _profile is null ? _draft : new Draft();
         _draft = draft;
         _profile = profile;
+        _conversationId = conversation;
         _roomId = profile.RoomId;
         _me = profile.Name;
         InputBox.Text = _draft.Text;
@@ -373,8 +382,8 @@ public partial class GroupChatWindow : Window
         {
             var items = rooms.Select(room => new RoomNavigationItem(room.Id, room.Name,
                 _profile is { } profile && room.Id != _roomId &&
-                _drafts.TryGetValue(profile with { RoomId = room.Id }, out var draft) &&
-                (!string.IsNullOrWhiteSpace(draft.Text) || draft.Attachments.Count > 0)
+                _drafts.Any(entry => entry.Key.Profile == (profile with { RoomId = room.Id }) &&
+                    (!string.IsNullOrWhiteSpace(entry.Value.Text) || entry.Value.Attachments.Count > 0 || entry.Value.Quote is not null))
                     ? Visibility.Visible : Visibility.Collapsed)).ToList();
             RoomBox.ItemsSource = items;
             RoomBox.SelectedItem = items.FirstOrDefault(room => room.Id == _roomId);
@@ -555,15 +564,6 @@ public partial class GroupChatWindow : Window
             "away" => "离开",
             _ => "在线",
         };
-        var dot = !member.Online
-            ? Color.FromRgb(0x71, 0x83, 0x9A)
-            : member.Status switch
-            {
-                "busy" => Color.FromRgb(0xF0, 0x6B, 0x78),
-                "away" => Color.FromRgb(0xF2, 0xB9, 0x5F),
-                _ => Color.FromRgb(0x47, 0xD7, 0xAC),
-            };
-
         return new MemberRow
         {
             Name = member.Name,
@@ -577,6 +577,7 @@ public partial class GroupChatWindow : Window
                 ? Visibility.Collapsed : Visibility.Visible,
             KindLabel = member.Kind == "human" ? "人" : "AI",
             StatusText = !member.Enabled ? "已暂停" : member.Online ? status : "离线",
+            Presence = member.Online && member.Enabled ? member.Status ?? "available" : null,
             Group = group,
             GroupOrder = groupOrder,
             CanConfigure = member.CanConfigure,
@@ -584,7 +585,6 @@ public partial class GroupChatWindow : Window
             RepliesEnabled = member.Enabled,
             MentionVisibility = string.Equals(member.Name, _me, StringComparison.OrdinalIgnoreCase)
                 ? Visibility.Collapsed : Visibility.Visible,
-            Dot = new SolidColorBrush(dot),
         };
     }
 
@@ -803,7 +803,7 @@ public partial class GroupChatWindow : Window
                     if (evt.Backlog is { } backlog)
                     {
                         _ready = true;
-                        SetStatus(client.SupportsFiles ? "本机房间" : "已连接共享房间", 0x47, 0xD7, 0xAC);
+                        SetStatus(client.SupportsFiles ? "本机房间" : "已连接共享房间", "Signal");
                         var follow = ShouldFollowLatest;
                         var initial = !_receivedBacklog;
                         _receivedBacklog = true;
@@ -828,7 +828,7 @@ public partial class GroupChatWindow : Window
             {
                 if (ct.IsCancellationRequested) return;
                 _ready = false;
-                SetStatus("连接中断，正在重连", 0xF0, 0x6B, 0x78);
+                SetStatus("连接中断，正在重连", "Danger");
                 RoomStatus.ToolTip = ex.Message;
                 UpdateActions();
             }
@@ -844,11 +844,11 @@ public partial class GroupChatWindow : Window
         }
     }
 
-    private void SetStatus(string text, byte r, byte g, byte b)
+    private void SetStatus(string text, string brushKey)
     {
         RoomStatus.Text = text;
         RoomStatus.ToolTip = text;
-        StatusDot.Fill = new SolidColorBrush(Color.FromRgb(r, g, b));
+        StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, brushKey);
     }
 
     // -- messages --------------------------------------------------------
@@ -859,7 +859,8 @@ public partial class GroupChatWindow : Window
 
         var mine = string.Equals(message.From, _me, StringComparison.OrdinalIgnoreCase);
         var mentioned = !mine && ((message.Mentions ?? []).Any(m => string.Equals(m, _me, StringComparison.OrdinalIgnoreCase))
-                        || Regex.IsMatch(message.Text, $@"(?<![\p{{L}}\p{{N}}_@])@{Regex.Escape(_me)}(?![\p{{L}}\p{{N}}_-])",
+                        || Regex.IsMatch(MessageTextFormat.WithoutQuote(message.Text),
+                            $@"(?<![\p{{L}}\p{{N}}_@])@{Regex.Escape(_me)}(?![\p{{L}}\p{{N}}_-])",
                             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
 
         ImageSource? image = null;
@@ -899,6 +900,8 @@ public partial class GroupChatWindow : Window
         var row = new RoomRow
         {
             Id = message.Id,
+            ConversationId = message.ConversationId,
+            StartsConversation = message.StartsConversation,
             Name = message.From,
             Time = localTime.Date == DateTime.Today ? localTime.ToString("HH:mm") : localTime.ToString("MM-dd HH:mm"),
             FullTime = localTime.ToString("yyyy-MM-dd HH:mm:ss"),
@@ -910,9 +913,6 @@ public partial class GroupChatWindow : Window
             ImageVisibility = image is null ? Visibility.Collapsed : Visibility.Visible,
             Alignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             IsMine = mine,
-            NameBrush = mine
-                ? new SolidColorBrush(Color.FromRgb(0x47, 0xD7, 0xAC))
-                : new SolidColorBrush(Color.FromRgb(0x7E, 0xA2, 0xFF)),
             Highlight = mentioned,
             MentionVisibility = mentioned ? Visibility.Visible : Visibility.Collapsed,
             ModelBadge = string.IsNullOrWhiteSpace(message.Model) ? string.Empty : message.Model!,
@@ -923,22 +923,26 @@ public partial class GroupChatWindow : Window
         while (index > 0 && _rows[index - 1].Id > message.Id) index--;
         _rows.Insert(index, row);
 
-        while (_rows.Count > 500)
+        if (_rows.Count > 500)
         {
-            _seen.Remove(_rows[0].Id);
-            _rows.RemoveAt(0);
+            var oldest = _rows.Where(entry => entry.ConversationId == row.ConversationId).SkipLast(500).FirstOrDefault();
+            if (oldest is not null)
+            {
+                _seen.Remove(oldest.Id);
+                _rows.Remove(oldest);
+            }
         }
-        if (countUnread && !mine) _unread++;
+        if (countUnread && message.ConversationId == _conversationId && !mine && !message.StartsConversation) _unread++;
     }
 
     private bool ShouldFollowLatest => _followLatest && _searchTerm.Length == 0;
 
     private bool MatchesSearch(RoomRow row) =>
-        _searchTerm.Length == 0
+        row.ConversationId == _conversationId && (_searchTerm.Length == 0
         || row.Text.Contains(_searchTerm, StringComparison.CurrentCultureIgnoreCase)
         || row.Name.Contains(_searchTerm, StringComparison.CurrentCultureIgnoreCase)
         || row.ModelBadge.Contains(_searchTerm, StringComparison.CurrentCultureIgnoreCase)
-        || row.Attachments.Any(attachment => attachment.Name.Contains(_searchTerm, StringComparison.CurrentCultureIgnoreCase));
+        || row.Attachments.Any(attachment => attachment.Name.Contains(_searchTerm, StringComparison.CurrentCultureIgnoreCase)));
 
     private void Search_Click(object sender, RoutedEventArgs e) => OpenSearch();
 
@@ -1043,9 +1047,51 @@ public partial class GroupChatWindow : Window
         LatestButton.Content = _unread > 0 ? $"{_unread} 条新消息 ↓" : "回到最新 ↓";
     }
 
-    private static RoomRow? GetContextMessage(object sender) =>
+    private static FrameworkElement? GetContextTarget(object sender) =>
         sender is MenuItem item && ItemsControl.ItemsControlFromItemContainer(item) is ContextMenu
-            { PlacementTarget: FrameworkElement { DataContext: RoomRow row } } ? row : null;
+            { PlacementTarget: FrameworkElement target } ? target : null;
+
+    private static RoomRow? GetContextMessage(object sender) => GetContextTarget(sender)?.DataContext as RoomRow;
+
+    private void QuoteMessage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sending || !_ready || GetContextTarget(sender) is not { DataContext: RoomRow row } target) return;
+        var text = target is RichTextBox box && !box.Selection.IsEmpty && !string.IsNullOrWhiteSpace(box.Selection.Text)
+            ? box.Selection.Text
+            : MessageTextFormat.WithoutQuote(row.Text);
+        if (string.IsNullOrWhiteSpace(text))
+            text = row.Attachments.Count > 0 ? string.Join("、", row.Attachments.Select(attachment => attachment.Name)) : "[图片]";
+        text = text.ReplaceLineEndings("\n").Trim('\n', '\r');
+        if (text.Length > QuoteExcerptLimit)
+        {
+            var end = char.IsHighSurrogate(text[QuoteExcerptLimit - 1]) ? QuoteExcerptLimit - 1 : QuoteExcerptLimit;
+            text = text[..end].TrimEnd() + "…";
+        }
+
+        _draft.Quote = new MessageQuote(row.Name.ReplaceLineEndings(" "), $" · #{row.Id}", text);
+        UpdateActions();
+        InputBox.Focus();
+    }
+
+    private void RemoveQuote_Click(object sender, RoutedEventArgs e)
+    {
+        _draft.Quote = null;
+        UpdateActions();
+        InputBox.Focus();
+    }
+
+    private void CopyMessageSelection_CanExecute(object sender, CanExecuteRoutedEventArgs e)
+    {
+        e.CanExecute = sender is RichTextBox box && !box.Selection.IsEmpty;
+        e.Handled = true;
+    }
+
+    private async void CopyMessageSelection_Executed(object sender, ExecutedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is RichTextBox box && !box.Selection.IsEmpty)
+            await CopyChatTextAsync(box.Selection.Text, "已复制选中文本。", _windowLifetime.Token);
+    }
 
     private async void CopyMessage_Click(object sender, RoutedEventArgs e)
     {
@@ -1205,8 +1251,16 @@ public partial class GroupChatWindow : Window
             return;
         }
 
-        var ct = connection.Token;
         var pending = _draft;
+        var quote = pending.Quote;
+        var outgoing = quote is null ? text : quote.Format(text);
+        if (outgoing.Length > InputBox.MaxLength)
+        {
+            ShowNotice("引用与正文合计不能超过 8000 字符，请缩短正文或取消引用。");
+            return;
+        }
+
+        var ct = connection.Token;
         _sending = true;
         ShowNotice();
         UpdateActions();
@@ -1234,7 +1288,7 @@ public partial class GroupChatWindow : Window
                 attachments.Add(entry.Uploaded);
             }
             ShowNotice("正在发送…");
-            var sent = await client.SayAsync(_me, text, GetMentions(text), ct, attachments);
+            var sent = await client.SayAsync(_me, outgoing, GetMentions(text), ct, attachments);
             if (ct.IsCancellationRequested) return;
             if (sent is null)
             {
@@ -1242,6 +1296,7 @@ public partial class GroupChatWindow : Window
                 return;
             }
             ClearDraftAttachments(pending, client.SupportsFiles, sent: true);
+            if (ReferenceEquals(pending.Quote, quote)) pending.Quote = null;
             if (InputBox.Text == draft) InputBox.Clear();
             if (_searchTerm.Length == 0) ScrollToLatest();
             ShowNotice();
@@ -1302,6 +1357,10 @@ public partial class GroupChatWindow : Window
         AttachmentPanel.IsEnabled = _joined && idle;
         AttachmentPanel.Visibility = hasAttachment ? Visibility.Visible : Visibility.Collapsed;
         AttachmentPanel.ItemsSource = _draft.Attachments;
+        QuotePanel.Visibility = _draft.Quote is null ? Visibility.Collapsed : Visibility.Visible;
+        QuoteAuthor.Text = _draft.Quote is { } quote ? $"引用 {quote.Author}" : string.Empty;
+        QuoteExcerpt.Text = _draft.Quote?.Excerpt.ReplaceLineEndings(" ") ?? string.Empty;
+        RemoveQuoteButton.IsEnabled = idle;
         AddAiButton.IsEnabled = _joined && idle;
         if (CollaborationButton is not null) CollaborationButton.IsEnabled = _joined && _client is LocalChatRoom;
         TeamSettingsButton.IsEnabled = _joined && idle && !_savingTeam &&
@@ -1352,7 +1411,7 @@ public partial class GroupChatWindow : Window
         _windowLifetime.Cancel();
         _windowLifetime.Dispose();
         foreach (var item in _drafts)
-            ClearDraftAttachments(item.Value, item.Key.IsLocal, sent: false);
+            ClearDraftAttachments(item.Value, item.Key.Profile.IsLocal, sent: false);
         if (_profile is null) ClearDraftAttachments(_draft, local: false, sent: false);
     }
 
@@ -1364,7 +1423,14 @@ public partial class GroupChatWindow : Window
     private sealed class Draft
     {
         public string Text { get; set; } = string.Empty;
+        public MessageQuote? Quote { get; set; }
         public ObservableCollection<DraftAttachment> Attachments { get; } = new();
+    }
+
+    private sealed record MessageQuote(string Author, string Reference, string Excerpt)
+    {
+        public string Format(string reply) =>
+            $"{MessageTextFormat.QuoteMarker}{Author}{Reference}\n> {Excerpt.Replace("\n", "\n> ")}\n\n{reply}";
     }
 
     internal sealed record RoomNavigationItem(string Id, string Name, Visibility DraftVisibility);
@@ -1387,12 +1453,14 @@ public partial class GroupChatWindow : Window
         public bool RepliesEnabled { get; init; }
         public Visibility MentionVisibility { get; init; }
         public string StatusText { get; init; } = string.Empty;
-        public Brush Dot { get; init; } = Brushes.Gray;
+        public string? Presence { get; init; }
     }
 
     internal sealed class RoomRow
     {
         public long Id { get; init; }
+        public long ConversationId { get; init; }
+        public bool StartsConversation { get; init; }
         public string Name { get; init; } = string.Empty;
         public string Time { get; init; } = string.Empty;
         public string FullTime { get; init; } = string.Empty;
@@ -1403,7 +1471,6 @@ public partial class GroupChatWindow : Window
         public ImageSource? ImageSource { get; init; }
         public Visibility ImageVisibility { get; init; } = Visibility.Collapsed;
         public HorizontalAlignment Alignment { get; init; }
-        public Brush NameBrush { get; init; } = Brushes.White;
         public bool Highlight { get; init; }
         public bool IsMine { get; init; }
         public Visibility MentionSenderVisibility => IsMine ? Visibility.Collapsed : Visibility.Visible;

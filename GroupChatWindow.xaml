@@ -1,34 +1,74 @@
 <Window x:Class="AIMaster.GroupChatWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AIMaster"
         Title="AI聊天室" Icon="Resources/AIMaster.ico" ShowInTaskbar="True"
         Width="1200" Height="780" MinWidth="760" MinHeight="570"
-        WindowStartupLocation="CenterScreen" Background="#121722"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource AppBackground}"
         PreviewKeyDown="Window_PreviewKeyDown" AllowDrop="True"
         PreviewDragOver="Window_PreviewDragOver" PreviewDragLeave="Window_PreviewDragLeave" PreviewDrop="Window_PreviewDrop"
         FontFamily="Microsoft YaHei UI" Loaded="Window_Loaded" Closed="Window_Closed">
     <Window.Resources>
-        <SolidColorBrush x:Key="Panel" Color="#191F2C"/>
-        <SolidColorBrush x:Key="PanelRaised" Color="#252D3E"/>
-        <SolidColorBrush x:Key="Timeline" Color="#121722"/>
-        <SolidColorBrush x:Key="InputSurface" Color="#131925"/>
-        <SolidColorBrush x:Key="Line" Color="#2D394D"/>
-        <SolidColorBrush x:Key="Ink" Color="#F4F7FB"/>
-        <SolidColorBrush x:Key="Muted" Color="#9EADC2"/>
-        <SolidColorBrush x:Key="Signal" Color="#47D7AC"/>
-        <SolidColorBrush x:Key="Warning" Color="#F2B95F"/>
-        <SolidColorBrush x:Key="Accent" Color="#4169D8"/>
-        <SolidColorBrush x:Key="SelectedSurface" Color="#2A3A59"/>
-
+        <Style TargetType="ContextMenu">
+            <Setter Property="Background" Value="{DynamicResource Panel}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="180">
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"
+                                            KeyboardNavigation.TabNavigation="Cycle"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="MenuRow" Background="Transparent" CornerRadius="5" Padding="10,6">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Margin="18,0,0,0"
+                                           Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource Muted}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <Trigger Property="Text" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="MenuRow" Property="Background" Value="{DynamicResource ChatSelectedSurface}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="ScrollThumb" TargetType="Thumb">
             <Setter Property="OverridesDefaultStyle" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
-                        <Border x:Name="Handle" Background="#536785" CornerRadius="3" Margin="2,1"/>
+                        <Border x:Name="Handle" Background="{DynamicResource LineStrong}" CornerRadius="3" Margin="2,1"/>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Handle" Property="Background" Value="#8EA3C3"/></Trigger>
-                            <Trigger Property="IsDragging" Value="True"><Setter TargetName="Handle" Property="Background" Value="{StaticResource Signal}"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Handle" Property="Background" Value="{DynamicResource Subtle}"/></Trigger>
+                            <Trigger Property="IsDragging" Value="True"><Setter TargetName="Handle" Property="Background" Value="{DynamicResource Signal}"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -74,9 +114,9 @@
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThemedScrollBar}"/>
 
         <Style x:Key="FlatButton" TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource PanelRaised}"/>
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="Background" Value="{DynamicResource PanelRaised}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12,6"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -94,11 +134,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Shell" Property="Background" Value="#233550"/>
+                                <Setter TargetName="Shell" Property="Background" Value="{DynamicResource ButtonHover}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Shell" Property="BorderBrush" Value="#A4BBFF"/>
+                                <Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource ChatFocus}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -108,14 +148,14 @@
         <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                 </Trigger>
                 <Trigger Property="Tag" Value="Selected">
-                    <Setter Property="Background" Value="{StaticResource SelectedSurface}"/>
-                    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                    <Setter Property="Background" Value="{DynamicResource ChatSelectedSurface}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -124,7 +164,7 @@
             <Setter Property="Padding" Value="12,6"/>
         </Style>
         <Style x:Key="NavigationItem" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Margin" Value="0,1"/>
@@ -137,16 +177,16 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Item" Property="Background" Value="{StaticResource PanelRaised}"/>
-                                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                                <Setter TargetName="Item" Property="Background" Value="{DynamicResource PanelRaised}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Item" Property="Background" Value="{StaticResource SelectedSurface}"/>
-                                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                                <Setter TargetName="Item" Property="Background" Value="{DynamicResource ChatSelectedSurface}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Item" Property="BorderBrush" Value="#97B2FF"/>
+                                <Setter TargetName="Item" Property="BorderBrush" Value="{DynamicResource ChatFocus}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -154,33 +194,41 @@
             </Setter>
         </Style>
         <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
-            <Setter Property="Background" Value="{StaticResource Accent}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+            <Setter Property="Background" Value="{DynamicResource ChatAccent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ChatAccent}"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="Field" TargetType="TextBox">
-            <Setter Property="Background" Value="{StaticResource InputSurface}"/>
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="Background" Value="{DynamicResource InputSurface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="9,6"/>
-            <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
+            <Setter Property="SelectionBrush" Value="{DynamicResource ChatSelection}"/>
+            <Setter Property="SelectionTextBrush" Value="{DynamicResource ChatSelectionText}"/>
+            <Setter Property="SelectionOpacity" Value="1"/>
             <Style.Triggers>
                 <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter Property="BorderBrush" Value="#7EA2FF"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource ChatLink}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="PasswordField" TargetType="PasswordBox">
-            <Setter Property="Background" Value="{StaticResource InputSurface}"/>
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="Background" Value="{DynamicResource InputSurface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
             <Setter Property="Padding" Value="9,6"/>
-            <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
         </Style>
         <Style TargetType="ComboBoxItem">
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Padding" Value="8,5"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
@@ -191,10 +239,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Option" Property="Background" Value="{StaticResource SelectedSurface}"/>
+                                <Setter TargetName="Option" Property="Background" Value="{DynamicResource ChatSelectedSurface}"/>
                             </Trigger>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Option" Property="Background" Value="#34496C"/>
+                                <Setter TargetName="Option" Property="Background" Value="{DynamicResource ChatSelectedSurface}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -202,10 +250,10 @@
             </Setter>
         </Style>
         <Style TargetType="ComboBox">
-            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="MinHeight" Value="29"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
-            <Setter Property="Background" Value="{StaticResource InputSurface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Setter Property="Background" Value="{DynamicResource InputSurface}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
@@ -222,7 +270,7 @@
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
                                         <Border Background="Transparent">
-                                            <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{StaticResource Muted}"
+                                            <Path Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Muted}"
                                                   StrokeThickness="1.4" HorizontalAlignment="Right" Margin="0,0,10,0"
                                                   VerticalAlignment="Center"/>
                                         </Border>
@@ -239,7 +287,7 @@
                                      Padding="7,3" VerticalContentAlignment="Center" IsReadOnly="{TemplateBinding IsReadOnly}"/>
                             <Popup x:Name="PART_Popup" Placement="Bottom" Grid.ColumnSpan="2" AllowsTransparency="True"
                                    IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
-                                <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                                <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}"
                                         BorderThickness="1" CornerRadius="7" Padding="4" Margin="0,3,0,0"
                                         MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                         MaxHeight="{TemplateBinding MaxDropDownHeight}">
@@ -258,7 +306,7 @@
                                 <Setter Property="IsTabStop" Value="False"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="PickerChrome" Property="BorderBrush" Value="#97B2FF"/>
+                                <Setter TargetName="PickerChrome" Property="BorderBrush" Value="{DynamicResource ChatFocus}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.5"/>
@@ -277,23 +325,23 @@
                                           IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
-                                        <Border x:Name="Header" Padding="8,6" Background="{StaticResource InputSurface}"
-                                                BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6">
+                                        <Border x:Name="Header" Padding="8,6" Background="{DynamicResource InputSurface}"
+                                                BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6">
                                             <ContentPresenter/>
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Header" Property="Background" Value="{StaticResource PanelRaised}"/>
+                                                <Setter TargetName="Header" Property="Background" Value="{DynamicResource PanelRaised}"/>
                                             </Trigger>
                                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                                <Setter TargetName="Header" Property="BorderBrush" Value="#97B2FF"/>
+                                                <Setter TargetName="Header" Property="BorderBrush" Value="{DynamicResource ChatFocus}"/>
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
                                 <DockPanel>
                                     <Path x:Name="ExpandArrow" DockPanel.Dock="Right" Data="M 0,0 L 4,4 L 8,0"
-                                          Stroke="{StaticResource Muted}" StrokeThickness="1.4" VerticalAlignment="Center"/>
+                                          Stroke="{DynamicResource Muted}" StrokeThickness="1.4" VerticalAlignment="Center"/>
                                     <ContentPresenter ContentSource="Header"/>
                                 </DockPanel>
                             </ToggleButton>
@@ -311,16 +359,16 @@
         </Style>
     </Window.Resources>
 
-    <Grid x:Name="ChatLayout" Background="{StaticResource Timeline}" SizeChanged="ChatLayout_SizeChanged">
+    <Grid x:Name="ChatLayout" Background="{DynamicResource AppBackground}" SizeChanged="ChatLayout_SizeChanged">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="RoomRailColumn" Width="218"/>
+            <ColumnDefinition x:Name="RoomRailColumn" Width="196"/>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition x:Name="MemberRailColumn" Width="255"/>
+            <ColumnDefinition x:Name="MemberRailColumn" Width="240"/>
         </Grid.ColumnDefinitions>
 
-        <Border x:Name="RoomRail" Grid.Column="0" Background="{StaticResource Panel}"
-                BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
-            <Grid Margin="13,17,13,13">
+        <Border x:Name="RoomRail" Grid.Column="0" Background="{DynamicResource Panel}"
+                BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+            <Grid Margin="13,15,13,12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -328,23 +376,23 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <StackPanel Margin="4,0,4,10">
-                    <TextBlock x:Name="ChatHeading" Text="AI聊天室" Foreground="{StaticResource Ink}"
-                               FontSize="22" FontWeight="SemiBold" Margin="0,0,0,18"/>
+                    <TextBlock x:Name="ChatHeading" Text="AI聊天室" Foreground="{DynamicResource Ink}"
+                               FontSize="20" FontWeight="SemiBold" Margin="0,0,0,15"/>
                     <DockPanel>
                         <Button x:Name="NewRoomButton" DockPanel.Dock="Right" Content="+ 新建"
                                 Style="{StaticResource QuietButton}" Padding="7,3" Click="OpenNewRoom_Click"
                                 ToolTip="新建房间 (Ctrl+N)" AutomationProperties.Name="新建房间"/>
-                        <TextBlock Text="房间" Foreground="{StaticResource Muted}" FontSize="12"
+                        <TextBlock Text="房间" Foreground="{DynamicResource Muted}" FontSize="12"
                                    VerticalAlignment="Center"/>
                     </DockPanel>
                 </StackPanel>
                 <Border x:Name="NewRoomForm" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,8"
-                        Background="{StaticResource Timeline}" CornerRadius="8" Padding="7">
+                        Background="{DynamicResource AppBackground}" CornerRadius="8" Padding="7">
                     <StackPanel>
                         <TextBox x:Name="NewRoomBox" Style="{StaticResource Field}" FontSize="12"
                                  MaxLength="40" ToolTip="输入房间名称" AutomationProperties.Name="新房间名称"
                                  KeyDown="NewRoom_KeyDown" TextChanged="NewRoomBox_TextChanged"/>
-                        <TextBlock x:Name="NewRoomNotice" Visibility="Collapsed" Foreground="{StaticResource Warning}"
+                        <TextBlock x:Name="NewRoomNotice" Visibility="Collapsed" Foreground="{DynamicResource WarningText}"
                                    TextWrapping="Wrap" Margin="1,5,1,0" AutomationProperties.LiveSetting="Polite"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,7,0,0">
                             <Button Content="取消" Style="{StaticResource QuietButton}" Padding="7,4"
@@ -361,7 +409,7 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" Text="草稿" Foreground="{StaticResource Warning}"
+                                <TextBlock DockPanel.Dock="Right" Text="草稿" Foreground="{DynamicResource WarningText}"
                                            FontSize="10" VerticalAlignment="Center" Margin="6,0,0,0"
                                            Visibility="{Binding DraftVisibility}"/>
                                 <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
@@ -379,9 +427,9 @@
             </Grid>
         </Border>
 
-        <Border x:Name="MemberRail" Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+        <Border x:Name="MemberRail" Grid.Column="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}"
                 BorderThickness="1,0,0,0">
-            <Grid Margin="12,16,12,12">
+            <Grid Margin="12,15,12,12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -389,23 +437,23 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Margin="3,0,3,8">
-                    <DockPanel Margin="0,0,0,10">
+                    <DockPanel Margin="0,0,0,8">
                         <Button x:Name="AddAiButton" DockPanel.Dock="Right" Content="+ Agent"
                                 Style="{StaticResource FlatButton}" Padding="8,5" Click="AddAi_Click"/>
                         <StackPanel>
-                            <TextBlock Text="成员" Foreground="{StaticResource Ink}" FontSize="16" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="MemberCount" Text="未连接" Foreground="{StaticResource Muted}" FontSize="11"/>
+                            <TextBlock Text="成员" Foreground="{DynamicResource Ink}" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="MemberCount" Text="未连接" Foreground="{DynamicResource Muted}" FontSize="11"/>
                         </StackPanel>
                     </DockPanel>
-                    <Button x:Name="RoomProjectButton" Visibility="Collapsed" Margin="0,6,0,0"
-                            Style="{StaticResource FlatButton}" Padding="8,4" HorizontalAlignment="Stretch"
+                    <Button x:Name="RoomProjectButton" Visibility="Collapsed" Margin="0,4,0,0"
+                            Style="{StaticResource FlatButton}" Padding="9,5" HorizontalContentAlignment="Left"
                             Click="RoomProject_Click">
-                        <TextBlock x:Name="RoomProjectCaption" Text="项目目录" TextTrimming="CharacterEllipsis" MaxWidth="207"/>
+                        <TextBlock x:Name="RoomProjectCaption" Text="项目目录" TextTrimming="CharacterEllipsis" MaxWidth="184"/>
                     </Button>
                     <StackPanel x:Name="RoomProjectPanel" Visibility="Collapsed" Margin="0,5,0,0">
                         <ComboBox x:Name="RoomProjectBox" DisplayMemberPath="Label" Margin="0,0,0,4"
                                   AutomationProperties.Name="房间项目目录" SelectionChanged="RoomProjectSelection_Changed"/>
-                        <TextBlock x:Name="RoomProjectLocation" Foreground="{StaticResource Muted}"
+                        <TextBlock x:Name="RoomProjectLocation" Foreground="{DynamicResource Muted}"
                                    TextWrapping="Wrap" Margin="0,2,0,5"/>
                         <WrapPanel>
                             <Button x:Name="ChangeRoomProjectButton" Content="添加目录…" Style="{StaticResource FlatButton}"
@@ -430,7 +478,7 @@
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
-                                               Foreground="{StaticResource Muted}" Margin="8,10,4,3"
+                                               Foreground="{DynamicResource Muted}" Margin="8,10,4,3"
                                                TextTrimming="CharacterEllipsis"/>
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
@@ -451,10 +499,10 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="#1B2A42"/>
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource ButtonHover}"/>
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="#273958"/>
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource ChatSelectedSurface}"/>
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -489,18 +537,35 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </Border.Style>
-                                        <TextBlock Text="{Binding AvatarLabel}" Foreground="{StaticResource Ink}" FontSize="10"
+                                        <TextBlock Text="{Binding AvatarLabel}" Foreground="White" FontSize="10"
                                                    FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
-                                    <Ellipse Width="9" Height="9" Fill="{Binding Dot}" StrokeThickness="1.5"
-                                             Stroke="{StaticResource Panel}" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                                    <Ellipse Width="9" Height="9" StrokeThickness="1.5"
+                                             Stroke="{DynamicResource Panel}" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="{DynamicResource Signal}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Presence}" Value="{x:Null}">
+                                                        <Setter Property="Fill" Value="{DynamicResource Subtle}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Presence}" Value="busy">
+                                                        <Setter Property="Fill" Value="{DynamicResource Danger}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Presence}" Value="away">
+                                                        <Setter Property="Fill" Value="{DynamicResource Warning}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
                                 </Grid>
                                 <StackPanel Grid.Column="1" Margin="2,0,6,0">
-                                    <TextBlock Text="{Binding Name}" Foreground="{StaticResource Ink}" FontSize="13"
+                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Ink}" FontSize="13"
                                                TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource Muted}"
+                                    <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource Muted}"
                                                FontSize="11" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding ModelLabel}" Foreground="#7EA2FF"
+                                    <TextBlock Text="{Binding ModelLabel}" Foreground="{DynamicResource ChatLink}"
                                                FontSize="10.5" TextTrimming="CharacterEllipsis" Opacity="0.9"
                                                Visibility="{Binding ModelVisibility}"/>
                                 </StackPanel>
@@ -514,9 +579,9 @@
                 </ListBox>
 
                 <StackPanel Grid.Row="2" Margin="4,10,4,0">
-                    <TextBlock x:Name="AgentActivity" Foreground="{StaticResource Signal}" FontSize="11"
+                    <TextBlock x:Name="AgentActivity" Foreground="{DynamicResource SignalText}" FontSize="11"
                                TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed" />
-                    <TextBlock x:Name="NativeAgentDetails" Foreground="{StaticResource Muted}" FontSize="11"
+                    <TextBlock x:Name="NativeAgentDetails" Foreground="{DynamicResource Muted}" FontSize="11"
                                TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed"
                                AutomationProperties.LiveSetting="Polite"/>
                     <WrapPanel Margin="0,0,0,7">
@@ -546,24 +611,24 @@
                         <Button x:Name="CopyAgentTicketButton" Content="生成 AI 接入码" Visibility="Collapsed"
                                 Style="{StaticResource FlatButton}" Margin="0,4,0,0" Click="CopyAgentTicket_Click"/>
                     </StackPanel>
-                    <TextBlock Text="我的状态" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,4"/>
+                    <TextBlock Text="我的状态" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,0,0,4"/>
                     <ComboBox x:Name="PresenceBox" FontSize="12" SelectionChanged="Presence_Changed">
                         <ComboBoxItem Content="在线" Tag="available" IsSelected="True"/>
                         <ComboBoxItem Content="忙碌" Tag="busy"/>
                         <ComboBoxItem Content="离开" Tag="away"/>
                     </ComboBox>
-                    <Border x:Name="ModelPanel" Background="{StaticResource InputSurface}" BorderBrush="{StaticResource Line}"
+                    <Border x:Name="ModelPanel" Background="{DynamicResource InputSurface}" BorderBrush="{DynamicResource Line}"
                             BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,10,0,0">
                         <StackPanel>
-                            <TextBlock x:Name="ModelHint" Text="选中一个 AI 设置模型" Foreground="{StaticResource Muted}"
+                            <TextBlock x:Name="ModelHint" Text="选中一个 AI 设置模型" Foreground="{DynamicResource Muted}"
                                        FontSize="11" TextTrimming="CharacterEllipsis"/>
                             <ComboBox x:Name="ModelBox" FontSize="12" Margin="0,6,0,0" IsEnabled="False"
                                       IsEditable="True" IsTextSearchEnabled="False" DisplayMemberPath="Label"
                                       TextSearch.TextPath="Id" AutomationProperties.Name="共享 AI 的显示模型"
                                       ToolTip="选择房间已使用的模型，或输入自定义模型 ID"/>
                             <StackPanel x:Name="RemoteAgentOptions" Margin="0,5,0,0" Visibility="Collapsed">
-                                <CheckBox x:Name="RemoteAgentEnabled" Content="允许发言" Foreground="{StaticResource Ink}"/>
-                                <CheckBox x:Name="RemoteAgentInTeam" Content="加入我的团队" Foreground="{StaticResource Ink}"/>
+                                <CheckBox x:Name="RemoteAgentEnabled" Content="允许发言" Foreground="{DynamicResource Ink}"/>
+                                <CheckBox x:Name="RemoteAgentInTeam" Content="加入我的团队" Foreground="{DynamicResource Ink}"/>
                             </StackPanel>
                             <Button x:Name="SaveModelButton" Content="保存模型" Style="{StaticResource FlatButton}"
                                     Height="28" FontSize="11.5" Margin="0,6,0,0" IsEnabled="False"
@@ -575,7 +640,7 @@
         </Border>
 
         <!-- chat -->
-        <Grid x:Name="ChatContent" Grid.Column="1" Margin="17,13,17,13">
+        <Grid x:Name="ChatContent" Grid.Column="1" Margin="18,12,18,12">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -584,54 +649,64 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,0,0,4">
+            <Border Grid.Row="0" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,0,0,6">
                 <StackPanel>
                     <DockPanel>
                         <Button x:Name="RoomRailButton" DockPanel.Dock="Left" Content="房间"
-                                Style="{StaticResource QuietButton}" Margin="0,0,8,0"
+                                Style="{StaticResource QuietButton}" Margin="0,0,9,0" VerticalAlignment="Center"
                                 ToolTip="显示或隐藏房间列表 (Ctrl+K)" Click="ToggleRooms_Click"/>
                         <Button x:Name="SettingsButton" DockPanel.Dock="Right" Content="设置"
-                                Style="{StaticResource QuietButton}" Click="Settings_Click"/>
+                                Style="{StaticResource QuietButton}" VerticalAlignment="Center" Click="Settings_Click"/>
                         <Button x:Name="MemberRailButton" DockPanel.Dock="Right" Content="成员"
-                                Style="{StaticResource QuietButton}" Margin="4,0"
+                                Style="{StaticResource QuietButton}" Margin="3,0" VerticalAlignment="Center"
                                 ToolTip="显示或隐藏成员面板" Click="ToggleMembers_Click"/>
+                        <Button x:Name="SearchButton" DockPanel.Dock="Right" Content="搜索" ToolTip="搜索消息 (Ctrl+F)"
+                                Style="{StaticResource QuietButton}" VerticalAlignment="Center" Click="Search_Click"/>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,7,0">
-                            <TextBlock x:Name="RoomTitle" Text="选择房间" Foreground="{StaticResource Ink}"
-                                       FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                            <TextBlock x:Name="RoomTitle" Text="选择房间" Foreground="{DynamicResource Ink}"
+                                       FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                        ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                             <DockPanel>
-                                <Ellipse DockPanel.Dock="Left" x:Name="StatusDot" Width="7" Height="7" Fill="#71839A"
+                                <Ellipse DockPanel.Dock="Left" x:Name="StatusDot" Width="7" Height="7" Fill="{DynamicResource Subtle}"
                                          VerticalAlignment="Center" Margin="1,0,6,0"/>
-                                <TextBlock x:Name="RoomStatus" Text="未连接" Foreground="{StaticResource Muted}"
+                                <TextBlock x:Name="RoomStatus" Text="未连接" Foreground="{DynamicResource Muted}"
                                            FontSize="11" TextTrimming="CharacterEllipsis"
                                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                             </DockPanel>
                         </StackPanel>
                     </DockPanel>
-                    <DockPanel Margin="0,8,0,0" LastChildFill="False">
+                    <DockPanel Margin="0,7,0,0" LastChildFill="False">
                         <Button x:Name="ConversationTab" DockPanel.Dock="Left" Content="消息" Tag="Selected"
                                 Style="{StaticResource ViewTab}" Click="ShowConversation_Click"/>
                         <Button x:Name="CollaborationButton" DockPanel.Dock="Left" Content="协作任务" Margin="5,0,0,0"
                                 Style="{StaticResource ViewTab}" Click="ShowCollaboration_Click"/>
-                        <Button x:Name="SearchButton" DockPanel.Dock="Right" Content="搜索" ToolTip="搜索消息 (Ctrl+F)"
-                                Style="{StaticResource QuietButton}" Click="Search_Click"/>
+                        <Button x:Name="NewConversationButton" DockPanel.Dock="Right" Content="+ 新对话"
+                                Style="{StaticResource FlatButton}" Padding="10,4" Visibility="Collapsed"
+                                AutomationProperties.Name="新对话" ToolTipService.ShowOnDisabled="True"
+                                Click="NewConversation_Click"/>
+                        <Button x:Name="QuoteConversationButton" DockPanel.Dock="Right" Content="引用对话"
+                                Style="{StaticResource QuietButton}" Padding="7,4" Visibility="Collapsed"
+                                Click="QuoteConversation_Click" ToolTip="把另一段对话的近期消息附到当前草稿"/>
+                        <ComboBox x:Name="ConversationBox" DockPanel.Dock="Right" Width="104" Margin="4,0"
+                                  Visibility="Collapsed" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  AutomationProperties.Name="切换对话" SelectionChanged="Conversation_Changed"/>
                         <Button x:Name="InterruptAiButton" DockPanel.Dock="Right" Content="中断 AI" Visibility="Collapsed"
-                                Margin="4,0" Foreground="{StaticResource Warning}" Style="{StaticResource FlatButton}"
+                                Margin="4,0" Foreground="{DynamicResource WarningText}" Style="{StaticResource FlatButton}"
                                 ToolTip="中断当前房间中由 AIMaster 运行的回复和协作"
                                 Click="InterruptAi_Click"/>
                     </DockPanel>
                 </StackPanel>
             </Border>
 
-            <Border x:Name="SettingsPanel" Grid.Row="1" Background="{StaticResource Panel}"
-                    BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10"
+            <Border x:Name="SettingsPanel" Grid.Row="1" Background="{DynamicResource Panel}"
+                    BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10"
                     Padding="14,10" Margin="0,8,0,0" Visibility="Collapsed">
                 <StackPanel>
                 <DockPanel Margin="0,0,0,8">
                     <Button x:Name="LocalRoomButton" DockPanel.Dock="Right" Content="打开本机房间"
                             Style="{StaticResource FlatButton}" Click="LocalRoom_Click"/>
                     <TextBlock Text="可粘贴邀请链接或输入共享服务地址。异地加入请使用双方可访问的 HTTPS 地址。"
-                               Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                               Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </DockPanel>
                 <Grid Margin="0,0,0,7">
                     <Grid.ColumnDefinitions>
@@ -643,46 +718,46 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <StackPanel Grid.ColumnSpan="2" Margin="0,0,0,7">
-                        <TextBlock Text="共享服务地址或邀请链接" Foreground="{StaticResource Muted}" Margin="0,0,0,3"/>
+                        <TextBlock Text="共享服务地址或邀请链接" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
                         <TextBox x:Name="UrlBox" Style="{StaticResource Field}" FontSize="12"
                                  Text="http://127.0.0.1:8800" AutomationProperties.Name="服务地址或房间邀请链接"/>
                     </StackPanel>
                     <StackPanel Grid.Row="1" Margin="0,0,6,0">
-                        <TextBlock Text="口令" Foreground="{StaticResource Muted}" Margin="0,0,0,3"/>
+                        <TextBlock Text="口令" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
                         <PasswordBox x:Name="TokenBox" Style="{StaticResource PasswordField}" FontSize="12"
                                      AutomationProperties.Name="口令"/>
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,0">
-                        <TextBlock Text="显示名称" Foreground="{StaticResource Muted}" Margin="0,0,0,3"/>
+                        <TextBlock Text="显示名称" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
                         <TextBox x:Name="NameBox" Style="{StaticResource Field}" FontSize="12" MaxLength="40"
                                  AutomationProperties.Name="显示名称"/>
                     </StackPanel>
                 </Grid>
-                <TextBlock x:Name="SettingsNotice" Visibility="Collapsed" Foreground="{StaticResource Warning}"
+                <TextBlock x:Name="SettingsNotice" Visibility="Collapsed" Foreground="{DynamicResource WarningText}"
                            TextWrapping="Wrap" Margin="0,0,0,7" AutomationProperties.LiveSetting="Polite"/>
                 <Button x:Name="ConnectButton" Content="连接共享服务" Style="{StaticResource PrimaryButton}"
                         HorizontalAlignment="Right" Click="Connect_Click"/>
                 </StackPanel>
             </Border>
 
-            <Border x:Name="SearchPanel" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource Panel}"
-                    BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Margin="0,8,0,0" Padding="10">
+            <Border x:Name="SearchPanel" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource Panel}"
+                    BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Margin="0,8,0,0" Padding="10">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="关闭" Margin="8,0,0,0"
                             Style="{StaticResource FlatButton}" Click="CloseSearch_Click"/>
                     <TextBlock x:Name="SearchCount" DockPanel.Dock="Right" Margin="12,0,2,0"
-                               Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                               Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                     <TextBlock DockPanel.Dock="Left" Text="查找消息" Margin="0,0,10,0"
-                               Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                               Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
                     <TextBox x:Name="SearchBox" Style="{StaticResource Field}" TextChanged="SearchBox_TextChanged"
                              ToolTip="按消息内容、发送者或模型查找" AutomationProperties.Name="查找消息"/>
                 </DockPanel>
             </Border>
 
-            <Border x:Name="ConversationTimeline" Grid.Row="3" Background="{StaticResource Timeline}" BorderBrush="{StaticResource Line}"
-                    BorderThickness="1" CornerRadius="10" Margin="0,8">
+            <Border x:Name="ConversationTimeline" Grid.Row="3" Background="{DynamicResource AppBackground}"
+                    Margin="0,5,0,8">
                 <Grid>
-                    <ListBox x:Name="MessageList" Background="Transparent" BorderThickness="0" Padding="12,10"
+                    <ListBox x:Name="MessageList" Background="Transparent" BorderThickness="0" Padding="2,9,4,7"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                              ScrollViewer.ScrollChanged="MessageList_ScrollChanged"
                              VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
@@ -700,33 +775,65 @@
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Border x:Name="Bubble" Background="{StaticResource PanelRaised}" CornerRadius="10"
-                                        Padding="14,10" Margin="0,0,0,10"
-                                        HorizontalAlignment="{Binding Alignment}" MaxWidth="640">
+                                <Grid>
+                                <Border x:Name="Bubble" Background="{DynamicResource PanelRaised}" CornerRadius="12"
+                                        Padding="14,9,14,10" Margin="0,0,36,10"
+                                        HorizontalAlignment="{Binding Alignment}" MaxWidth="760">
                                     <Border.ContextMenu>
                                         <ContextMenu>
+                                            <MenuItem Header="引用回复" Click="QuoteMessage_Click"/>
                                             <MenuItem Header="提及发送者" Click="MentionMessageSender_Click"
                                                       Visibility="{Binding PlacementTarget.DataContext.MentionSenderVisibility,
                                                           RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
-                                            <MenuItem Header="复制消息" Click="CopyMessage_Click"/>
+                                            <MenuItem Header="复制整条消息" Click="CopyMessage_Click"/>
                                         </ContextMenu>
                                     </Border.ContextMenu>
                                     <StackPanel>
-                                        <WrapPanel Margin="0,0,0,3">
-                                            <TextBlock Text="{Binding Name}" Foreground="{Binding NameBrush}"
-                                                       FontSize="11.5" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{Binding Time}" ToolTip="{Binding FullTime}" Foreground="{StaticResource Muted}"
+                                        <WrapPanel Margin="0,0,0,4">
+                                            <TextBlock x:Name="MessageSender" Text="{Binding Name}" Foreground="{DynamicResource ChatLink}"
+                                                       FontSize="12" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Time}" ToolTip="{Binding FullTime}" Foreground="{DynamicResource Muted}"
                                                        FontSize="11" Margin="7,0,0,0"/>
-                                            <TextBlock Text=" · 提到你" Foreground="{StaticResource Warning}"
+                                            <TextBlock Text=" · 提到你" Foreground="{DynamicResource WarningText}"
                                                        FontSize="11" Margin="7,0,0,0"
                                                        Visibility="{Binding MentionVisibility}"/>
-                                            <TextBlock Text="{Binding ModelBadge}" Foreground="#7EA2FF"
+                                            <TextBlock Text="{Binding ModelBadge}" Foreground="{DynamicResource ChatLink}"
                                                        FontSize="10.5" Margin="7,0,0,0" Opacity="0.85"
                                                        Visibility="{Binding ModelBadgeVisibility}"/>
                                         </WrapPanel>
-                                        <TextBlock Text="{Binding Text}" Foreground="{StaticResource Ink}"
-                                                   FontSize="14" LineHeight="21" TextWrapping="Wrap"
-                                                   Visibility="{Binding TextVisibility}"/>
+                                        <RichTextBox local:MessageTextFormat.Source="{Binding Text}"
+                                                     Foreground="{DynamicResource Ink}" FontSize="14"
+                                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                                     IsReadOnly="True" IsDocumentEnabled="True" IsUndoEnabled="False"
+                                                     IsInactiveSelectionHighlightEnabled="True"
+                                                     SelectionBrush="{DynamicResource ChatMessageSelection}" SelectionOpacity="0.27"
+                                                     TextOptions.TextFormattingMode="Display"
+                                                     Visibility="{Binding TextVisibility}">
+                                            <RichTextBox.Template>
+                                                <ControlTemplate TargetType="RichTextBox">
+                                                    <Border Background="{TemplateBinding Background}">
+                                                        <AdornerDecorator x:Name="PART_ContentHost"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </RichTextBox.Template>
+                                            <RichTextBox.CommandBindings>
+                                                <CommandBinding Command="ApplicationCommands.Copy"
+                                                                CanExecute="CopyMessageSelection_CanExecute"
+                                                                Executed="CopyMessageSelection_Executed"/>
+                                            </RichTextBox.CommandBindings>
+                                            <RichTextBox.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="引用回复" Click="QuoteMessage_Click"/>
+                                                    <MenuItem Header="复制选中文本"
+                                                              Command="ApplicationCommands.Copy"
+                                                              CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                    <MenuItem Header="复制整条消息" Click="CopyMessage_Click"/>
+                                                    <MenuItem Header="提及发送者" Click="MentionMessageSender_Click"
+                                                              Visibility="{Binding PlacementTarget.DataContext.MentionSenderVisibility,
+                                                                  RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                </ContextMenu>
+                                            </RichTextBox.ContextMenu>
+                                        </RichTextBox>
                                         <Image Source="{Binding ImageSource}" MaxWidth="320" MaxHeight="320"
                                                Stretch="Uniform" Margin="0,4,0,0" RenderOptions.BitmapScalingMode="HighQuality"
                                                Visibility="{Binding ImageVisibility}"/>
@@ -741,13 +848,33 @@
                                         </ItemsControl>
                                     </StackPanel>
                                 </Border>
+                                <Grid x:Name="ConversationDivider" Visibility="Collapsed" Margin="0,8,0,16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Background="{DynamicResource Line}" Height="1" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="1" Text="新对话" Margin="12,0"
+                                               Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"
+                                               ToolTip="后续 AI 回复从这里开始读取聊天上下文"/>
+                                    <Border Grid.Column="2" Background="{DynamicResource Line}" Height="1" VerticalAlignment="Center"/>
+                                </Grid>
+                                </Grid>
                                 <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding StartsConversation}" Value="True">
+                                        <Setter TargetName="Bubble" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="ConversationDivider" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding IsMine}" Value="True">
-                                        <Setter TargetName="Bubble" Property="Background" Value="#253860"/>
+                                        <Setter TargetName="MessageSender" Property="Foreground" Value="{DynamicResource SignalText}"/>
+                                        <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource ChatOutgoingSurface}"/>
+                                        <Setter TargetName="Bubble" Property="Margin" Value="36,0,0,10"/>
+                                        <Setter TargetName="Bubble" Property="MaxWidth" Value="590"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Highlight}" Value="True">
-                                        <Setter TargetName="Bubble" Property="Background" Value="#1E2B45"/>
-                                        <Setter TargetName="Bubble" Property="BorderBrush" Value="{StaticResource Warning}"/>
+                                        <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource ChatMentionSurface}"/>
+                                        <Setter TargetName="Bubble" Property="BorderBrush" Value="{DynamicResource WarningBorder}"/>
                                         <Setter TargetName="Bubble" Property="BorderThickness" Value="1"/>
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
@@ -756,21 +883,21 @@
                     </ListBox>
                     <TextBlock x:Name="EmptyMessages" Text="连接后即可查看消息"
                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                               Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+                               Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
                     <Border x:Name="DropCue" Visibility="Collapsed" IsHitTestVisible="False"
-                            Background="#EB1B2E50" BorderBrush="#759AFF" BorderThickness="2"
+                            Background="{DynamicResource ChatDropSurface}" BorderBrush="{DynamicResource ChatFocus}" BorderThickness="2"
                             CornerRadius="10" Margin="7" Panel.ZIndex="6">
-                        <TextBlock Text="松开以添加附件" Foreground="{StaticResource Ink}" FontSize="19"
+                        <TextBlock Text="松开以添加附件" Foreground="{DynamicResource Ink}" FontSize="19"
                                    FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <Button x:Name="LatestButton" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                            Margin="0,0,22,12" Visibility="Collapsed" Style="{StaticResource PrimaryButton}"
+                            Margin="0,0,18,9" Visibility="Collapsed" Style="{StaticResource PrimaryButton}"
                             Click="Latest_Click"/>
                 </Grid>
             </Border>
 
             <Border x:Name="CollaborationPanel" Grid.Row="1" Grid.RowSpan="4" Visibility="Collapsed"
-                    Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                     CornerRadius="10" Margin="0,8,0,0" Padding="14" Panel.ZIndex="5"
                     KeyboardNavigation.TabNavigation="Cycle">
                 <Grid>
@@ -779,7 +906,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Text="协作任务" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
+                    <TextBlock Text="协作任务" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"
                                Margin="0,0,0,10"/>
                     <StackPanel Grid.Row="1">
                         <DockPanel Margin="0,0,0,8">
@@ -789,43 +916,43 @@
                                       AutomationProperties.Name="选择协作任务" SelectionChanged="CollaborationSelection_Changed"/>
                         </DockPanel>
                         <TextBlock x:Name="CollaborationNotice" TextWrapping="Wrap"
-                                   Foreground="{StaticResource Warning}" AutomationProperties.LiveSetting="Polite"/>
+                                   Foreground="{DynamicResource WarningText}" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
                             <StackPanel x:Name="CollaborationForm" Visibility="Collapsed" Margin="0,6,0,8">
-                                <TextBlock Text="任务目标" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                                <TextBlock Text="任务目标" Foreground="{DynamicResource Ink}" Margin="0,0,0,4"/>
                                 <TextBox x:Name="CollaborationGoal" Style="{StaticResource Field}" MinHeight="78"
                                          MaxHeight="160" MaxLength="8000" AcceptsReturn="True" TextWrapping="Wrap"
                                          VerticalScrollBarVisibility="Auto" AutomationProperties.Name="任务目标"/>
                                 <Grid Margin="0,10,0,8">
                                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,6,0">
-                                        <TextBlock Text="规划者" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                                        <TextBlock Text="规划者" Foreground="{DynamicResource Ink}" Margin="0,0,0,4"/>
                                         <ComboBox x:Name="CollaborationPlanner" DisplayMemberPath="Name" AutomationProperties.Name="规划者"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Margin="6,0,0,0">
-                                        <TextBlock Text="实现者" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                                        <TextBlock Text="实现者" Foreground="{DynamicResource Ink}" Margin="0,0,0,4"/>
                                         <ComboBox x:Name="CollaborationWorker" DisplayMemberPath="Name" AutomationProperties.Name="实现者"
                                                   SelectionChanged="CollaborationWorker_Changed"/>
                                     </StackPanel>
                                 </Grid>
-                                <TextBlock Text="项目目录" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                                <TextBlock Text="项目目录" Foreground="{DynamicResource Ink}" Margin="0,0,0,4"/>
                                 <ComboBox x:Name="CollaborationProjectBox" DisplayMemberPath="Label"
                                           AutomationProperties.Name="协作项目目录" SelectionChanged="CollaborationWorker_Changed"/>
-                                <TextBlock x:Name="CollaborationWorkspaceLabel" Foreground="{StaticResource Muted}"
+                                <TextBlock x:Name="CollaborationWorkspaceLabel" Foreground="{DynamicResource Muted}"
                                            Margin="0,4,0,5" TextWrapping="Wrap"/>
                                 <CheckBox x:Name="CollaborationAllowWrites" Visibility="Collapsed"
-                                          Content="允许实现者修改本房间的项目文件" Foreground="{StaticResource Ink}"/>
+                                          Content="允许实现者修改本房间的项目文件" Foreground="{DynamicResource Ink}"/>
                                 <Button x:Name="StartCollaborationButton" Content="启动协作" HorizontalAlignment="Left" Margin="0,10,0,0"
                                         Style="{StaticResource PrimaryButton}" Click="StartCollaboration_Click"/>
                             </StackPanel>
                             <StackPanel x:Name="CollaborationDetails" Visibility="Collapsed" Margin="0,6,0,10">
-                                <Border Background="{StaticResource Timeline}" CornerRadius="8" Padding="12">
+                                <Border Background="{DynamicResource AppBackground}" CornerRadius="8" Padding="12">
                                     <StackPanel>
-                                        <TextBlock x:Name="CollaborationStatus" Foreground="{StaticResource Signal}" FontSize="16"
+                                        <TextBlock x:Name="CollaborationStatus" Foreground="{DynamicResource SignalText}" FontSize="16"
                                                    FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                                        <TextBlock x:Name="CollaborationRoles" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                        <TextBlock x:Name="CollaborationRoles" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5,0,0"/>
                                         <WrapPanel Margin="0,5,0,0">
                                             <Button x:Name="OpenPlannerSessionButton" Content="规划者会话"
                                                     Style="{StaticResource FlatButton}" Padding="8,4" Margin="0,0,5,0"
@@ -834,9 +961,9 @@
                                                     Style="{StaticResource FlatButton}" Padding="8,4"
                                                     Click="OpenCollaborationNative_Click" Visibility="Collapsed"/>
                                         </WrapPanel>
-                                        <TextBlock x:Name="CollaborationLiveProgress" Foreground="{StaticResource Muted}"
+                                        <TextBlock x:Name="CollaborationLiveProgress" Foreground="{DynamicResource Muted}"
                                                    Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
-                                        <TextBlock x:Name="CollaborationDescription" Foreground="{StaticResource Ink}"
+                                        <TextBlock x:Name="CollaborationDescription" Foreground="{DynamicResource Ink}"
                                                    TextWrapping="Wrap" Margin="0,8,0,0"/>
                                         <WrapPanel Margin="0,10,0,0">
                                             <Button x:Name="ResumeCollaborationButton" Content="继续任务" Margin="0,0,8,0"
@@ -848,7 +975,7 @@
                                 </Border>
                                 <StackPanel x:Name="CollaborationDecision" Visibility="Collapsed" Margin="0,10,0,5">
                                     <TextBlock x:Name="CollaborationQuestion" FontSize="15" FontWeight="SemiBold"
-                                               Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
+                                               Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
                                     <ItemsControl x:Name="CollaborationOptions" Margin="0,6,0,0">
                                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate><DataTemplate>
@@ -865,10 +992,10 @@
                                 </StackPanel>
                                 <ItemsControl x:Name="CollaborationHistory" Margin="0,8,0,0">
                                     <ItemsControl.ItemTemplate><DataTemplate>
-                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="6,8">
+                                        <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="6,8">
                                             <StackPanel>
-                                                <TextBlock Text="{Binding Caption}" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
-                                                <TextBox Text="{Binding Text, Mode=OneWay}" Foreground="{StaticResource Ink}" Background="Transparent"
+                                                <TextBlock Text="{Binding Caption}" Foreground="{DynamicResource ChatAccent}" FontWeight="SemiBold"/>
+                                                <TextBox Text="{Binding Text, Mode=OneWay}" Foreground="{DynamicResource Ink}" Background="Transparent"
                                                          BorderThickness="0" Padding="0" TextWrapping="Wrap" IsReadOnly="True"/>
                                             </StackPanel>
                                         </Border>
@@ -880,17 +1007,17 @@
                 </Grid>
             </Border>
 
-            <Border x:Name="ComposerSurface" Grid.Row="4" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
-                    BorderThickness="1" CornerRadius="12" Padding="12,9">
+            <Border x:Name="ComposerSurface" Grid.Row="4" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}"
+                    BorderThickness="1" CornerRadius="12" Padding="11,8">
             <StackPanel>
-                <Border x:Name="AgentProgressPanel" Visibility="Collapsed" Background="#162337"
-                        BorderBrush="#36506F" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8"
+                <Border x:Name="AgentProgressPanel" Visibility="Collapsed" Background="{DynamicResource PanelRaised}"
+                        BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8"
                         AutomationProperties.LiveSetting="Polite">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,2">
-                            <TextBlock Text="推理进度" Foreground="{StaticResource Signal}" FontSize="12"
+                            <TextBlock Text="推理进度" Foreground="{DynamicResource SignalText}" FontSize="12"
                                        FontWeight="SemiBold"/>
-                            <TextBlock DockPanel.Dock="Right" Text="实时" Foreground="{StaticResource Muted}"
+                            <TextBlock DockPanel.Dock="Right" Text="实时" Foreground="{DynamicResource Muted}"
                                        FontSize="10.5" VerticalAlignment="Center"/>
                         </DockPanel>
                         <ScrollViewer x:Name="AgentProgressScroll" MaxHeight="132" VerticalScrollBarVisibility="Auto"
@@ -899,9 +1026,9 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <StackPanel Margin="0,4,0,2">
-                                            <TextBlock Text="{Binding Header}" Foreground="{StaticResource Ink}"
+                                            <TextBlock Text="{Binding Header}" Foreground="{DynamicResource Ink}"
                                                        FontSize="11.5" FontWeight="SemiBold"/>
-                                            <TextBlock Text="{Binding Text}" Foreground="{StaticResource Muted}"
+                                            <TextBlock Text="{Binding Text}" Foreground="{DynamicResource Muted}"
                                                        FontSize="11.5" LineHeight="17" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </DataTemplate>
@@ -911,21 +1038,36 @@
                     </StackPanel>
                 </Border>
                 <TextBlock x:Name="ComposerNotice" Visibility="Collapsed" Margin="0,0,0,7"
-                           Foreground="{StaticResource Warning}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                           Foreground="{DynamicResource WarningText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <Border x:Name="QuotePanel" Visibility="Collapsed" Margin="0,0,0,7" Padding="9,5"
+                        Background="{DynamicResource PanelRaised}" BorderBrush="{DynamicResource ChatFocus}"
+                        BorderThickness="2,0,0,0" CornerRadius="4">
+                    <DockPanel>
+                        <Button x:Name="RemoveQuoteButton" DockPanel.Dock="Right" Content="×" Padding="7,3"
+                                Style="{StaticResource QuietButton}" Click="RemoveQuote_Click"
+                                AutomationProperties.Name="取消引用" ToolTip="取消引用" Margin="5,0,0,0"/>
+                        <StackPanel>
+                            <TextBlock x:Name="QuoteAuthor" Foreground="{DynamicResource Ink}"
+                                       FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="QuoteExcerpt" Foreground="{DynamicResource Muted}"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
                 <ItemsControl x:Name="AttachmentPanel" Visibility="Collapsed" Margin="0,0,0,8">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Background="{StaticResource InputSurface}" BorderBrush="{StaticResource Line}"
+                            <Border Background="{DynamicResource InputSurface}" BorderBrush="{DynamicResource Line}"
                                     BorderThickness="1" CornerRadius="6" Margin="0,0,5,4" Padding="7,2,2,2">
                                 <DockPanel MaxWidth="240">
                                     <Button DockPanel.Dock="Right" Content="×" Padding="5,1" Margin="5,0,0,0"
                                             ToolTip="移除附件" AutomationProperties.Name="移除附件"
                                             Style="{StaticResource FlatButton}" Click="RemoveAttachment_Click"/>
                                     <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}"
-                                               Foreground="{StaticResource Ink}" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Ink}" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"/>
                                 </DockPanel>
                             </Border>
@@ -934,12 +1076,12 @@
                 </ItemsControl>
             <Grid>
                 <TextBox x:Name="InputBox" Style="{StaticResource Field}" FontSize="14" Background="Transparent"
-                         BorderThickness="0" Padding="3,5" MinHeight="51" MaxHeight="120"
+                         BorderThickness="0" Padding="3,5" MinHeight="40" MaxHeight="120"
                          TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                          MaxLength="8000" AutomationProperties.Name="消息" TextChanged="InputBox_TextChanged"
                          PreviewKeyDown="InputBox_PreviewKeyDown"/>
                 <TextBlock x:Name="ComposerPlaceholder" Text="输入消息，或用 @ 提及成员" FontSize="14"
-                           Foreground="{StaticResource Muted}" Margin="3,5,0,0" IsHitTestVisible="False"
+                           Foreground="{DynamicResource Muted}" Margin="3,5,0,0" IsHitTestVisible="False"
                            HorizontalAlignment="Left" VerticalAlignment="Top">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -953,7 +1095,7 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Grid>
-            <Grid Margin="0,4,0,0">
+            <Grid Margin="0,3,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
@@ -962,7 +1104,7 @@
                 </Grid.ColumnDefinitions>
                 <Button Grid.Column="0" x:Name="AttachmentButton" Content="+" FontSize="22"
                         ToolTip="添加文件或图片" AutomationProperties.Name="添加附件"
-                        Style="{StaticResource QuietButton}" Width="34" Height="34" Padding="0"
+                        Style="{StaticResource QuietButton}" Width="32" Height="32" Padding="0"
                         Margin="0,0,4,0" Click="AttachmentMenu_Click">
                     <Button.ContextMenu>
                         <ContextMenu>
@@ -973,22 +1115,22 @@
                 </Button>
                 <Button x:Name="ComposeMentionButton" Grid.Column="1" Content="@" FontSize="17"
                         ToolTip="提及房间成员" AutomationProperties.Name="提及房间成员"
-                        Style="{StaticResource QuietButton}" Width="34" Height="34" Padding="0"
+                        Style="{StaticResource QuietButton}" Width="32" Height="32" Padding="0"
                         Margin="0,0,7,0" Click="ComposeMention_Click"/>
                 <TextBlock Grid.Column="2" Text="Enter 发送 · Shift+Enter 换行"
-                           Foreground="{StaticResource Muted}" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Muted}" FontSize="11" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"/>
                 <Button x:Name="SendButton" Grid.Column="3" Content="发送" Style="{StaticResource PrimaryButton}"
-                        MinWidth="70" Height="34" Margin="8,0,0,0" Click="Send_Click"/>
+                        MinWidth="72" Height="32" Margin="8,0,0,0" Click="Send_Click"/>
             </Grid>
             </StackPanel>
             </Border>
         </Grid>
 
         <Grid x:Name="AgentPanel" Grid.ColumnSpan="3" Visibility="Collapsed" Panel.ZIndex="20"
-              Background="#99101520" KeyboardNavigation.TabNavigation="Cycle">
+              Background="{DynamicResource ChatScrim}" KeyboardNavigation.TabNavigation="Cycle">
             <Border x:Name="AgentEditorCard" Margin="22" Width="500" HorizontalAlignment="Center"
-                    Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                     CornerRadius="14" VerticalAlignment="Center">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -1000,12 +1142,12 @@
                         <Button DockPanel.Dock="Right" Content="关闭" Style="{StaticResource QuietButton}"
                                 Click="CloseAgentEditor_Click"/>
                         <TextBlock x:Name="AgentEditorTitle" Text="添加 Agent" FontSize="20" FontWeight="SemiBold"
-                                   Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                                   Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
                     </DockPanel>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="18,8,18,16">
-                        <TextBlock Text="运行时" Foreground="{StaticResource Ink}"/>
+                        <TextBlock Text="运行时" Foreground="{DynamicResource Ink}"/>
                         <ComboBox x:Name="AgentProviderBox" Margin="0,4,0,6" SelectedIndex="0"
                                   AutomationProperties.Name="Agent 运行时" SelectionChanged="AgentProvider_Changed">
                             <ComboBoxItem Tag="codex" Content="Codex"/>
@@ -1015,44 +1157,44 @@
                             <ComboBoxItem Tag="workbuddy" Content="WorkBuddy 本地助理"/>
                         </ComboBox>
                         <TextBlock x:Name="HarnessAvailability" Visibility="Collapsed" TextWrapping="Wrap"
-                                   Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,7"
+                                   Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,0,0,7"
                                    AutomationProperties.LiveSetting="Polite"/>
-                        <TextBlock Text="成员名称" Foreground="{StaticResource Ink}"/>
+                        <TextBlock Text="成员名称" Foreground="{DynamicResource Ink}"/>
                         <TextBox x:Name="AgentNameBox" Margin="0,4,0,6" MaxLength="34"
                                  Style="{StaticResource Field}" AutomationProperties.Name="Agent 成员名称"
                                  ToolTip="留空时使用运行时名称"/>
                         <StackPanel x:Name="AgentProjectPanel" Visibility="Collapsed" Margin="0,0,0,6">
-                            <TextBlock Text="项目目录" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                            <TextBlock Text="项目目录" Foreground="{DynamicResource Ink}" Margin="0,0,0,4"/>
                             <ComboBox x:Name="AgentProjectBox" DisplayMemberPath="Label" AutomationProperties.Name="Agent 项目目录"
                                       SelectionChanged="AgentProject_Changed"/>
-                            <TextBlock Text="附加项目" Foreground="{StaticResource Ink}" Margin="0,7,0,4"/>
+                            <TextBlock Text="附加项目" Foreground="{DynamicResource Ink}" Margin="0,7,0,4"/>
                             <ListBox x:Name="AgentAdditionalProjects" DisplayMemberPath="Label" SelectionMode="Multiple"
                                      MinHeight="32" MaxHeight="115" AutomationProperties.Name="Agent 附加项目"
                                      SelectionChanged="AgentAdditionalProjects_Changed"
-                                     Background="{StaticResource Timeline}" Foreground="{StaticResource Ink}"/>
+                                     Background="{DynamicResource AppBackground}" Foreground="{DynamicResource Ink}"/>
                         </StackPanel>
                         <WrapPanel Margin="0,0,0,6">
-                            <CheckBox x:Name="AgentReplyEnabled" Content="允许回复" Foreground="{StaticResource Ink}"
+                            <CheckBox x:Name="AgentReplyEnabled" Content="允许回复" Foreground="{DynamicResource Ink}"
                                       Margin="0,0,10,0" IsChecked="True"/>
-                            <CheckBox x:Name="AgentTeamCheck" Content="加入我的团队" Foreground="{StaticResource Ink}"
+                            <CheckBox x:Name="AgentTeamCheck" Content="加入我的团队" Foreground="{DynamicResource Ink}"
                                       Margin="0,0,10,0" IsChecked="True"/>
                             <CheckBox x:Name="AgentWriteAccess" Content="允许修改授权的项目目录"
-                                      Foreground="{StaticResource Ink}" ToolTip="绑定项目目录后可用；Codex 与 DeepSeek Harness 生效"
+                                      Foreground="{DynamicResource Ink}" ToolTip="绑定项目目录后可用；Codex 与 DeepSeek Harness 生效"
                                       Visibility="Collapsed"/>
                         </WrapPanel>
                         <StackPanel x:Name="AgentConnectionPanel" Visibility="Collapsed" Margin="0,0,0,6">
                             <StackPanel x:Name="AgentEndpointPanel">
-                                <TextBlock Text="API Base URL" Foreground="{StaticResource Ink}"/>
+                                <TextBlock Text="API Base URL" Foreground="{DynamicResource Ink}"/>
                                 <TextBox x:Name="AgentEndpointBox" Style="{StaticResource Field}" Margin="0,3,0,5"
                                          MaxLength="500" AutomationProperties.Name="API Base URL"
                                          ToolTip="例如 http://127.0.0.1:11434/v1"/>
                             </StackPanel>
-                            <TextBlock x:Name="AgentCredentialLabel" Foreground="{StaticResource Ink}"/>
+                            <TextBlock x:Name="AgentCredentialLabel" Foreground="{DynamicResource Ink}"/>
                             <PasswordBox x:Name="AgentCredentialBox" Style="{StaticResource PasswordField}" Margin="0,3,0,4"
                                          MaxLength="8192" AutomationProperties.Name="API 凭证"/>
                             <CheckBox x:Name="AgentClearCredential" Content="清除已保存的 API Key" Visibility="Collapsed"
-                                      Foreground="{StaticResource Ink}"/>
-                            <TextBlock x:Name="AgentConnectionHint" Foreground="{StaticResource Muted}" FontSize="11"
+                                      Foreground="{DynamicResource Ink}"/>
+                            <TextBlock x:Name="AgentConnectionHint" Foreground="{DynamicResource Muted}" FontSize="11"
                                        Margin="0,3,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                         <DockPanel x:Name="HarnessLauncherPanel" Visibility="Collapsed" Margin="0,0,0,6">
@@ -1060,23 +1202,23 @@
                                     Padding="5,3" Margin="5,0,0,0" Click="ChooseHarnessLauncher_Click"/>
                             <Button x:Name="ResetHarnessLauncherButton" DockPanel.Dock="Right" Content="自动" Style="{StaticResource FlatButton}"
                                     Padding="5,3" Margin="5,0,0,0" Click="ResetHarnessLauncher_Click"/>
-                            <TextBlock x:Name="HarnessLauncherText" VerticalAlignment="Center" Foreground="{StaticResource Muted}"
+                            <TextBlock x:Name="HarnessLauncherText" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"
                                        FontSize="11" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
                         <TextBlock x:Name="HarnessSessionDetails" Visibility="Collapsed" TextWrapping="Wrap"
-                                   Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,6"
+                                   Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,0,0,6"
                                    AutomationProperties.LiveSetting="Polite"/>
                         <StackPanel x:Name="AgentRuntimeModelPanel" Margin="0,0,0,6">
-                            <TextBlock Text="模型（留空使用默认）" Foreground="{StaticResource Ink}"/>
+                            <TextBlock Text="模型（留空使用默认）" Foreground="{DynamicResource Ink}"/>
                             <ComboBox x:Name="AgentRuntimeModel" DisplayMemberPath="Label" TextSearch.TextPath="Id"
                                       IsEditable="True" IsTextSearchEnabled="False" Margin="0,3,0,0"
                                       AutomationProperties.Name="AI 模型" ToolTip="选择模型或输入自定义模型 ID"
                                       DropDownOpened="AgentRuntimeModel_DropDownOpened"/>
-                            <TextBlock x:Name="AgentModelStatus" Foreground="{StaticResource Muted}" FontSize="11"
+                            <TextBlock x:Name="AgentModelStatus" Foreground="{DynamicResource Muted}" FontSize="11"
                                        TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
                                        AutomationProperties.LiveSetting="Polite"/>
                         </StackPanel>
-                        <Expander x:Name="AgentAdvancedPanel" Header="指定原客户端对话" Foreground="{StaticResource Muted}"
+                        <Expander x:Name="AgentAdvancedPanel" Header="指定原客户端对话" Foreground="{DynamicResource Muted}"
                                   Style="{StaticResource InlineExpander}">
                             <StackPanel Margin="1,4,0,5">
                                 <Button x:Name="AgentRefreshButton" Content="读取所选项目的对话" Style="{StaticResource FlatButton}"
@@ -1084,17 +1226,17 @@
                                 <ComboBox x:Name="AgentSessionBox" DisplayMemberPath="Title" Margin="0,4,0,3"
                                           Visibility="Collapsed" AutomationProperties.Name="原客户端对话"
                                           SelectionChanged="AgentSession_Changed"/>
-                                <TextBlock x:Name="AgentDetails" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                                <TextBlock x:Name="AgentDetails" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
                                            TextTrimming="CharacterEllipsis" MaxHeight="40" FontSize="11"/>
                             </StackPanel>
                         </Expander>
                     </StackPanel>
                     </ScrollViewer>
-                    <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
                             Padding="18,12">
                         <StackPanel>
                             <TextBlock x:Name="AgentEditorNotice" Visibility="Collapsed" TextWrapping="Wrap"
-                                       Foreground="{StaticResource Warning}" Margin="0,0,0,8"
+                                       Foreground="{DynamicResource WarningText}" Margin="0,0,0,8"
                                        AutomationProperties.LiveSetting="Polite"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button x:Name="CancelAgentButton" Content="取消" Style="{StaticResource QuietButton}"
@@ -1110,14 +1252,14 @@
 
         <Popup x:Name="MentionPopup" PlacementTarget="{Binding ElementName=InputBox}" Placement="Top"
                StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
-            <Border Background="#1B2A42" BorderBrush="#36506F" BorderThickness="1" CornerRadius="8"
+            <Border Background="{DynamicResource ButtonHover}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="8"
                     Padding="4" MinWidth="180" MaxHeight="220">
                 <ListBox x:Name="MentionList" Background="Transparent" BorderThickness="0"
                          MouseLeftButtonUp="MentionList_Click" PreviewKeyDown="MentionList_PreviewKeyDown">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Padding" Value="8,5"/>
-                            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                             <Setter Property="Background" Value="Transparent"/>
                         </Style>
                     </ListBox.ItemContainerStyle>
@@ -1125,7 +1267,7 @@
                         <DataTemplate>
                             <DockPanel MinWidth="155">
                                 <TextBlock DockPanel.Dock="Right" Text="{Binding KindLabel}" FontSize="11"
-                                           Foreground="{StaticResource Muted}" Margin="12,0,0,0"/>
+                                           Foreground="{DynamicResource Muted}" Margin="12,0,0,0"/>
                                 <TextBlock Text="{Binding Name}" FontSize="13"/>
                             </DockPanel>
                         </DataTemplate>

@@ -382,9 +382,8 @@ internal static class DeepSeekHarnessRoomConnector
 
     private static string BuildPrompt(LocalChatRoom room, RoomAgent agent, RoomMessage prompt)
     {
-        var history = room.Store.Read(room.Id, agent.LastMessageId).Messages
-            .Where(message => message.Id < prompt.Id &&
-                !string.Equals(message.From, agent.Name, StringComparison.OrdinalIgnoreCase))
+        var history = room.Store.ReadConversation(room.Id, prompt.Id - 1, agent.LastMessageId, prompt.ConversationId)
+            .Where(message => !string.Equals(message.From, agent.Name, StringComparison.OrdinalIgnoreCase))
             .TakeLast(agent.LastMessageId == 0 ? 12 : 24)
             .Select(message => $"{message.From}：{message.Text}")
             .ToList();

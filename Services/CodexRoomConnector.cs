@@ -8,13 +8,15 @@ namespace AIMaster.Services;
 internal sealed record CodexRoomSession(string Id, string Title, string WorkingDirectory);
 
 /// <summary>Runs room agents on Codex App Server and maintains their conversation state.</summary>
-internal sealed class CodexRoomConnector(CodexAppServerClient client, bool preferDesktop = false)
+internal sealed class CodexRoomConnector(CodexAppServerClient client, bool preferDesktop = false,
+    TimeSpan? inactivityTimeout = null)
 {
     private static readonly Lazy<CodexRoomConnector> Production = new(() => new(AiManagerRuntime.Shared.RoomClient, preferDesktop: true));
     internal static CodexRoomConnector Shared => Production.Value;
     internal bool UsingSharedDaemon => client.UsingSharedDaemon;
     internal Task ReconnectAsync(CancellationToken ct) => client.ReconnectAsync(ct);
     private readonly ConcurrentDictionary<(string Room, string Agent), SemaphoreSlim> _turns = new();
+    private readonly TimeSpan _inactivityTimeout = inactivityTimeout ?? TimeSpan.FromMinutes(15);
 
     internal async Task<List<RoomModelOption>> ListModelsAsync(CancellationToken ct)
     {
@@ -125,8 +127,8 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
     {
             var input = new JsonArray();
             var text = prompt.Text.Length > 0 ? prompt.Text : "请查看这条消息附带的文件。";
-            var recent = string.Join("\n", room.Store.Read(room.Id, 0).Messages
-                .Where(message => message.Id < prompt.Id).TakeLast(8).Select(message => $"{message.From}: {message.Text}"));
+            var recent = string.Join("\n", room.Store.ReadConversation(room.Id, prompt.Id - 1, conversationId: prompt.ConversationId)
+                .TakeLast(8).Select(message => $"{message.From}: {message.Text}"));
             if (recent.Length > 6000) recent = recent[^6000..];
             if (recent.Length > 0) text = $"房间最近的消息（供参考）：\n{recent}\n\n当前消息：\n{text}";
             foreach (var attachment in prompt.Attachments ?? [])
@@ -221,7 +223,7 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
         }, ct);
         if (desktop is null) return null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromMinutes(5));
+        deadline.CancelAfter(_inactivityTimeout);
         var run = deadline.Token;
         var thread = await ReadDesktopHistoryAsync(threadId, run);
         if (!LocalChatStore.SameProject(Read(thread, "cwd"), cwd))
@@ -234,7 +236,9 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
         {
             run.ThrowIfCancellationRequested();
             turnId = await desktop.StartAsync(threadId, TurnParameters(threadId, input, model, cwd, roots), CancellationToken.None);
+            deadline.CancelAfter(_inactivityTimeout);
             progress?.Invoke("\n▸ 已发送到 Codex 桌面会话");
+            string? lastSnapshot = null;
             while (true)
             {
                 run.ThrowIfCancellationRequested();
@@ -243,6 +247,15 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
                 if (Read(turn, "status") is "completed") return ReadDesktopReply(turn);
                 if (Read(turn, "status") is "failed" or "interrupted")
                     throw new IOException("Codex 桌面没有完成回复。");
+                if (turn.ValueKind == JsonValueKind.Object)
+                {
+                    var snapshot = turn.GetRawText();
+                    if (snapshot != lastSnapshot)
+                    {
+                        lastSnapshot = snapshot;
+                        deadline.CancelAfter(_inactivityTimeout);
+                    }
+                }
                 await Task.Delay(750, run);
             }
         }
@@ -264,7 +277,7 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
                 catch (Exception error) when (IsConnectorError(error)) { throw new RoomAgentInterruptException(error); }
             }
             ct.ThrowIfCancellationRequested();
-            throw new TimeoutException("等待 Codex 桌面回复超时。");
+            throw new TimeoutException("Codex 桌面长时间没有新的进展，等待回复超时。");
         }
     }
 
@@ -299,25 +312,15 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
         string[] roots, Action<string>? progress = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromMinutes(5));
         var notifications = Channel.CreateUnbounded<(string Method, JsonElement Params)>(
             new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
         void Observe(string method, JsonElement payload)
         {
             if (Read(payload, "threadId") != threadId) return;
-            if (method is "item/reasoning/summaryTextDelta" or "item/reasoning/textDelta" or "item/plan/delta")
-            {
-                if (Read(payload, "delta") is { Length: > 0 } delta) progress?.Invoke(delta);
-                return;
-            }
-            if (method == "item/started")
-            {
-                if (progress is not null && payload.TryGetProperty("item", out var item) &&
-                    DescribeProgressItem(item) is { Length: > 0 } line)
-                    progress("\n▸ " + line);
-                return;
-            }
-            if (method is not ("item/completed" or "turn/completed")) return;
+            if (method is not ("item/started" or "item/completed" or "item/agentMessage/delta" or
+                "item/reasoning/summaryTextDelta" or "item/reasoning/textDelta" or "item/plan/delta" or
+                "item/commandExecution/outputDelta" or "item/fileChange/outputDelta" or "item/mcpToolCall/progress" or
+                "thread/tokenUsage/updated" or "turn/completed")) return;
             notifications.Writer.TryWrite((method, payload.Clone()));
         }
         void Disconnected(Exception exception) => notifications.Writer.TryComplete(exception);
@@ -333,13 +336,31 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
             var response = await client.RequestAsync("turn/start", turnParams, timeout: TimeSpan.FromSeconds(15));
             turnId = Read(response.GetProperty("turn"), "id") ?? throw new IOException("Codex 没有返回回复编号。");
             deadline.Token.ThrowIfCancellationRequested();
+            deadline.CancelAfter(_inactivityTimeout);
             var answers = new List<(string Text, string? Phase)>();
             await foreach (var notification in notifications.Reader.ReadAllAsync(deadline.Token))
             {
                 var payload = notification.Params;
+                if (notification.Method != "turn/completed")
+                {
+                    if (Read(payload, "turnId") != turnId) continue;
+                    deadline.CancelAfter(_inactivityTimeout);
+                }
+                if (notification.Method is "item/reasoning/summaryTextDelta" or "item/reasoning/textDelta" or "item/plan/delta")
+                {
+                    if (Read(payload, "delta") is { Length: > 0 } delta) progress?.Invoke(delta);
+                    continue;
+                }
+                if (notification.Method == "item/started")
+                {
+                    if (progress is not null && payload.TryGetProperty("item", out var started) &&
+                        DescribeProgressItem(started) is { Length: > 0 } line)
+                        progress("\n▸ " + line);
+                    continue;
+                }
                 if (notification.Method == "item/completed")
                 {
-                    if (Read(payload, "turnId") == turnId && payload.TryGetProperty("item", out var item)
+                    if (payload.TryGetProperty("item", out var item)
                         && Read(item, "type") == "agentMessage" && Read(item, "text") is { Length: > 0 } text)
                     {
                         var phase = Read(item, "phase");
@@ -348,6 +369,7 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
                     }
                     continue;
                 }
+                if (notification.Method != "turn/completed") continue;
                 if (!payload.TryGetProperty("turn", out var turn) || Read(turn, "id") != turnId) continue;
                 turnFinished = true;
                 deadline.Token.ThrowIfCancellationRequested();
@@ -382,7 +404,7 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
                 }
             }
             ct.ThrowIfCancellationRequested();
-            throw new TimeoutException("等待 Codex 回复超时。");
+            throw new TimeoutException("Codex 长时间没有新的进展，等待回复超时。");
         }
         catch (TimeoutException ex) when (ct.IsCancellationRequested && turnId is null)
         {

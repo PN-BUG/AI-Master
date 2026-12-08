@@ -31,9 +31,8 @@ internal sealed class DeepSeekRoomConnector(HttpClient http)
     internal async Task<string> GenerateAsync(LocalChatRoom room, RoomAgent agent, RoomMessage prompt, string key,
         CancellationToken ct, string? collaborationInput = null)
     {
-        var recent = room.Store.Read(room.Id, 0).Messages.Where(message => message.Id <= prompt.Id)
-            .TakeLast(20).Select(message => $"{message.From}: {message.Text}").ToArray();
-        var context = collaborationInput ?? string.Join("\n", recent);
+        var context = collaborationInput ?? string.Join("\n", room.Store.ReadConversation(room.Id, prompt.Id, conversationId: prompt.ConversationId)
+            .TakeLast(20).Select(message => $"{message.From}: {message.Text}"));
         if (collaborationInput is null && context.Length > 16_000) context = context[^16_000..];
         var contentParts = new List<object> { new { type = "text", text = context } };
         foreach (var attachment in collaborationInput is null ? prompt.Attachments ?? [] : [])

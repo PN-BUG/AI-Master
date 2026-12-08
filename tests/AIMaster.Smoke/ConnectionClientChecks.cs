@@ -216,7 +216,8 @@ internal static partial class Program
         var directory = Environment.GetEnvironmentVariable(ConnectionFixtureEnvironment);
         if (args.Length == 0 || args[0] != "app-server" || string.IsNullOrWhiteSpace(directory)) return false;
         var mode = File.ReadAllText(Path.Combine(directory, "mode"));
-        if (mode is "chat-room" or "chat-interrupt") Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        if (mode is "chat-room" or "chat-interrupt" or "chat-progress")
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var processId = Environment.ProcessId;
         File.WriteAllText(Path.Combine(directory, processId + ".started"), "started");
         var launch = Directory.GetFiles(directory, "*.started").Length;
@@ -268,7 +269,7 @@ internal static partial class Program
                         }
                     }};
                 }
-                if (mode is "chat-room" or "chat-interrupt")
+                if (mode is "chat-room" or "chat-interrupt" or "chat-progress")
                 {
                     response["result"] = method switch
                     {
@@ -296,9 +297,19 @@ internal static partial class Program
                 }
             }
             Console.WriteLine(response.ToJsonString());
-            if (mode == "chat-room" && method == "turn/start")
+            if ((mode is "chat-room" or "chat-progress") && method == "turn/start")
             {
                 var threadId = root.GetProperty("params").GetProperty("threadId").GetRawText();
+                if (mode == "chat-progress")
+                {
+                    for (var update = 0; update < 8; update++)
+                    {
+                        Thread.Sleep(350);
+                        Console.WriteLine($$$$"""{"method":"item/reasoning/summaryTextDelta","params":{"threadId":{{{{threadId}}}},"turnId":"other-turn","delta":"unrelated"}}""");
+                        Console.WriteLine($$$$"""{"method":"item/reasoning/summaryTextDelta","params":{"threadId":{{{{threadId}}}},"turnId":"turn-1","delta":"working"}}""");
+                        Console.Out.Flush();
+                    }
+                }
                 Console.WriteLine("""{"method":"item/completed","params":{"threadId":"other-thread","turnId":"turn-1","item":{"type":"agentMessage","text":"unrelated reply"}}}""");
                 Console.WriteLine($$$$"""{"method":"item/completed","params":{"threadId":{{{{threadId}}}},"turnId":"turn-1","item":{"type":"agentMessage","phase":"final_answer","text":"房间内的实际回复"}}}""");
                 Console.WriteLine($$$$"""{"method":"turn/completed","params":{"threadId":{{{{threadId}}}},"turn":{"id":"turn-1","status":"completed","items":[]}}}""");

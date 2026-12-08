@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Aimaster × Codex peer",
+    "description": "Connect AIMaster chat rooms to the running DeepSeek Harness desktop host and keep a persistent Codex peer in the same workspace: AIMaster can create and drive sessions, while DSH delegates work to Codex, reads the progress it reports, and interrupts it when needed."
+  }
+}

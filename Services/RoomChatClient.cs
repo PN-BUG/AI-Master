@@ -16,7 +16,9 @@ internal sealed record RoomAttachment(string Name, long Size, string Location, b
 }
 
 internal sealed record RoomMessage(long Id, string From, string Text, List<string> Mentions, long At,
-    string? Image, string? Model, List<RoomAttachment>? Attachments = null);
+    string? Image, string? Model, List<RoomAttachment>? Attachments = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool StartsConversation = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long ConversationId = 0);
 
 internal sealed record RoomState(string Room, string Id, long LastId, List<RoomMember> Members, bool CanManageTeam = false);
 

@@ -66,7 +66,7 @@
 - **添加 DeepSeek Agent**。已在 AIMaster 保存 API Key 时，选择 DeepSeek API 并加入房间。提及时，DeepSeek 会收到房间近期文字、当前消息的图片和常见纯文本附件。它通过 DeepSeek API 回帖。
 - **推理进度**。AI 回复期间，输入框上方会实时显示当前成员的推理进度：Codex 的思考片段、命令/工具调用与阶段提示，DeepSeek Harness 的阶段、思考片段和工具调用。回复到达或失败后进度自动收起。多个 AI 同时回复时按成员分别显示。
 - **中断 AI**。当前本机房间有回复或协作正在运行时，点击顶部「中断 AI」。已发送的消息留在对话里，协作停在当前阶段，可从任务卡继续。WorkBuddy 的操作通过客户端执行，AIMaster 会停止等待回复，已提交的操作可以在 WorkBuddy 客户端中断。
-- **指定原客户端对话**。在 Agent 设置先选主项目，再点「读取所选项目的对话」并选择目标。之后消息直接进入所选对话。默认使用聊天室项目中的 Agent 对话。Codex 优先把已有对话交给它的桌面客户端继续。DeepSeek Harness 安装 `AIChat/harness-desktop-link` 插件后可在桌面端处理同一会话，也可以为 Agent 配置 `dsh web` 的本机启动链接来使用 Web 会话。选中成员可查看会话标题和打开入口。DeepSeek API 和兼容 API 的对话记录保存在 AI聊天室。
+- **指定原客户端对话**。在 Agent 设置先选主项目，再点「读取所选项目的对话」并选择目标。之后消息直接进入所选对话。默认使用聊天室项目中的 Agent 对话。Codex 优先把已有对话交给它的桌面客户端继续。DeepSeek Harness 安装 `AIChat/aimaster-harness-bridge` 插件后可在桌面端处理同一会话（这同一个插件也把 Codex 对端接入 DSH），也可以为 Agent 配置 `dsh web` 的本机启动链接来使用 Web 会话。选中成员可查看会话标题和打开入口。DeepSeek API 和兼容 API 的对话记录保存在 AI聊天室。
 - **接入其他 AI**。在「添加 Agent」中可选「OpenAI 兼容 API」，填写 Base URL（例如 Ollama 的 `http://127.0.0.1:11434/v1`）、可选的 API Key，再从下拉框选择模型或填写模型 ID。HTTPS 服务也支持接入。如果服务未开放模型列表，可以手动填写。选择「WorkBuddy 本地助理」时，填写通过开放平台获取且拥有本地助理读取、调用权限的 Access Token，并保持 PC 客户端在线。若 WorkBuddy 要求工具审批或用户输入，请在 WorkBuddy 客户端处理。DeepSeek Harness 支持自动检测或手动选择本机的 `dsh.cmd` / `dsh.exe`。兼容 API 和 WorkBuddy 收到文字上下文与附件名称。三种运行时都可以参与本机协作任务的文字交接。
 - **添加附件**。点击输入框左侧的「+」选择文件，或直接拖入文件、按 Ctrl+V 粘贴文件或截图。附件先进入待发送列表，可以逐个移除，再和文字一起发出。本机房间支持每条最多 8 个文件、单个 12 MB、总计 32 MB。点击历史消息里的文件名可另存。
 - **聊天快捷键**。按 Enter 发送、Shift+Enter 换行、Ctrl+K 打开房间列表。Ctrl+F 可按内容、发送者、模型或文件名搜索消息。成员右侧的「@」可直接插入提及。窗口会保留各房间的草稿与待发附件，并在房间列表中标记尚未发送的草稿。

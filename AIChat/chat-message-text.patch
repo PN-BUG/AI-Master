@@ -1,0 +1,180 @@
+diff --git a/MessageTextFormat.cs b/MessageTextFormat.cs
+new file mode 100644
+index 0000000..6aeae9a
+--- /dev/null
++++ b/MessageTextFormat.cs
+@@ -0,0 +1,149 @@
++using System;
++using System.Collections.Generic;
++using System.ComponentModel;
++using System.Diagnostics;
++using System.Text.RegularExpressions;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Documents;
++using System.Windows.Input;
++using System.Windows.Media;
++
++namespace AIMaster
++{
++    /// <summary>
++    /// Renders chat message bodies with a readable typographic hierarchy: bare URLs become links,
++    /// @mentions are emphasized, inline and fenced code use a monospace face. Attached to a
++    /// <see cref="TextBlock"/> through <see cref="SourceProperty"/> so message templates stay declarative.
++    /// </summary>
++    public static class MessageTextFormat
++    {
++        private static readonly Regex TokenPattern = new(
++            @"https?://[^\s<>""'`]+|(?<![\p{L}\p{N}_])@[\p{L}\p{N}_\-·]+|`[^`\n]+`",
++            RegexOptions.Compiled | RegexOptions.CultureInvariant);
++
++        private static readonly char[] UrlTrailingPunctuation =
++        {
++            '.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '。', '，', '、', '；', '：', '！', '？', '）', '】', '》', '…'
++        };
++
++        private static readonly FontFamily CodeFont = new("Cascadia Mono, Consolas, Courier New, Microsoft YaHei UI");
++        private static readonly Brush CodeSurface = Frozen(Color.FromRgb(0x10, 0x17, 0x24));
++        private static readonly Brush CodeInk = Frozen(Color.FromRgb(0xCF, 0xDD, 0xF2));
++        private static readonly Brush LinkInk = Frozen(Color.FromRgb(0x7E, 0xA2, 0xFF));
++        private static readonly Brush MentionInk = Frozen(Color.FromRgb(0x8F, 0xB4, 0xFF));
++
++        public static readonly DependencyProperty SourceProperty = DependencyProperty.RegisterAttached(
++            "Source", typeof(string), typeof(MessageTextFormat),
++            new PropertyMetadata(null, OnSourceChanged));
++
++        public static string? GetSource(DependencyObject element) => (string?)element.GetValue(SourceProperty);
++
++        public static void SetSource(DependencyObject element, string? value) => element.SetValue(SourceProperty, value);
++
++        private static void OnSourceChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
++        {
++            if (element is not TextBlock block) return;
++            block.Inlines.Clear();
++            if (args.NewValue is string { Length: > 0 } text) Append(block.Inlines, text);
++        }
++
++        private static void Append(InlineCollection inlines, string text)
++        {
++            var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
++            var prose = new List<string>();
++            var inFence = false;
++            foreach (var line in lines)
++            {
++                if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
++                {
++                    FlushProse(inlines, prose);
++                    inFence = !inFence;
++                    continue;
++                }
++                if (inFence)
++                {
++                    inlines.Add(new Run(line) { FontFamily = CodeFont, Background = CodeSurface, Foreground = CodeInk });
++                    inlines.Add(new LineBreak());
++                    continue;
++                }
++                prose.Add(line);
++            }
++            FlushProse(inlines, prose);
++        }
++
++        private static void FlushProse(InlineCollection inlines, List<string> prose)
++        {
++            if (prose.Count == 0) return;
++            for (var index = 0; index < prose.Count; index++)
++            {
++                AppendProseLine(inlines, prose[index]);
++                if (index < prose.Count - 1) inlines.Add(new LineBreak());
++            }
++            prose.Clear();
++        }
++
++        private static void AppendProseLine(InlineCollection inlines, string line)
++        {
++            var cursor = 0;
++            foreach (Match match in TokenPattern.Matches(line))
++            {
++                if (match.Index > cursor) inlines.Add(new Run(line[cursor..match.Index]));
++                var token = match.Value;
++                if (token.StartsWith("http", StringComparison.Ordinal))
++                {
++                    var url = token.TrimEnd(UrlTrailingPunctuation);
++                    if (url.Length > "https://".Length) inlines.Add(CreateLink(url));
++                    else inlines.Add(new Run(token));
++                    var tail = token[url.Length..];
++                    if (tail.Length > 0) inlines.Add(new Run(tail));
++                }
++                else if (token[0] == '@')
++                {
++                    inlines.Add(new Run(token) { Foreground = MentionInk, FontWeight = FontWeights.SemiBold });
++                }
++                else
++                {
++                    var body = token.Length > 2 ? token[1..^1] : token;
++                    inlines.Add(new Run(body) { FontFamily = CodeFont, Background = CodeSurface, Foreground = CodeInk });
++                }
++                cursor = match.Index + match.Length;
++            }
++            if (cursor < line.Length) inlines.Add(new Run(line[cursor..]));
++        }
++
++        private static Hyperlink CreateLink(string url)
++        {
++            var link = new Hyperlink(new Run(url))
++            {
++                Foreground = LinkInk,
++                TextDecorations = null,
++                Cursor = Cursors.Hand,
++                ToolTip = url,
++                NavigateUri = new Uri(url)
++            };
++            link.RequestNavigate += (_, args) => { OpenUrl(args.Uri); args.Handled = true; };
++            return link;
++        }
++
++        private static void OpenUrl(Uri uri)
++        {
++            if (uri.Scheme is not ("http" or "https")) return;
++            try
++            {
++                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
++            }
++            catch (Exception error) when (error is Win32Exception or InvalidOperationException or NotSupportedException)
++            {
++                // A missing default browser must not break the conversation rendering.
++            }
++        }
++
++        private static Brush Frozen(Color color)
++        {
++            var brush = new SolidColorBrush(color);
++            brush.Freeze();
++            return brush;
++        }
++    }
++}
+diff --git a/GroupChatWindow.xaml b/GroupChatWindow.xaml
+index f65f7be..bf77db2 100644
+--- a/GroupChatWindow.xaml
++++ b/GroupChatWindow.xaml
+@@ -1,6 +1,7 @@
+ <Window x:Class="AIMaster.GroupChatWindow"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++        xmlns:local="clr-namespace:AIMaster"
+         Title="AI聊天室" Icon="Resources/AIMaster.ico" ShowInTaskbar="True"
+         Width="1200" Height="780" MinWidth="760" MinHeight="570"
+         WindowStartupLocation="CenterScreen" Background="#121722"
+@@ -724,8 +725,10 @@
+                                                        FontSize="10.5" Margin="7,0,0,0" Opacity="0.85"
+                                                        Visibility="{Binding ModelBadgeVisibility}"/>
+                                         </WrapPanel>
+-                                        <TextBlock Text="{Binding Text}" Foreground="{StaticResource Ink}"
+-                                                   FontSize="14" LineHeight="21" TextWrapping="Wrap"
++                                        <TextBlock local:MessageTextFormat.Source="{Binding Text}"
++                                                   Foreground="{StaticResource Ink}" FontSize="14"
++                                                   LineHeight="22" LineStackingStrategy="BlockLineHeight"
++                                                   TextWrapping="Wrap" TextOptions.TextFormattingMode="Display"
+                                                    Visibility="{Binding TextVisibility}"/>
+                                         <Image Source="{Binding ImageSource}" MaxWidth="320" MaxHeight="320"
+                                                Stretch="Uniform" Margin="0,4,0,0" RenderOptions.BitmapScalingMode="HighQuality"

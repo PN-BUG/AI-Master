@@ -1,0 +1,32 @@
+{
+  "name": "aimaster-harness-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Connect AIMaster chat rooms to the running DeepSeek Harness desktop host and keep a persistent Codex peer in the same workspace.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "daemon",
+    "locale/*.json",
+    "docs",
+    "README.md",
+    "icon.svg"
+  ]
+}

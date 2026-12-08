@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "AIMaster × Codex 对端",
+    "description": "把 AIMaster 聊天室接到 DSH 桌面端，并把常驻 Codex agent 接成同一工作区的对端：AIMaster 可以创建和推进会话，DSH 可以向 Codex 派活、读取它回报的进度、需要时打断它。"
+  }
+}

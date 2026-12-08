@@ -450,6 +450,7 @@ public partial class AiManagerWindow : Window
         _service.SaveSettings(settings);
         ApplyTheme(next, refreshContent: true);
         AiFloatingWindow.ApplySavedTheme(next);
+        GroupChatWindow.ApplySavedTheme(next);
     }
 
     private void ApplyTheme(string? theme, bool refreshContent)

@@ -37,7 +37,14 @@ internal sealed class LocalChatStore
 
     private sealed record RoomData(string Id, string Name, List<RoomMessage> Messages,
         List<RoomMember> Members, List<RoomAgent> Agents, List<RoomCollaboration>? Collaborations = null,
-        string? ProjectDirectory = null, List<string>? ProjectDirectories = null);
+        string? ProjectDirectory = null, List<string>? ProjectDirectories = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long ConversationStartId = 0,
+        List<ConversationData>? Conversations = null);
+
+    private sealed record ConversationData(long Id, List<ConversationSession> Sessions);
+    private sealed record ConversationSession(string MemberId, string? Project, string? Endpoint, string? SourceThreadId,
+        string? ThreadId, long LastMessageId, string? Title, bool Pinned);
+    internal sealed record ConversationInfo(long Id, string Label);
 
     private Dictionary<string, RoomData> GetRooms()
     {
@@ -51,7 +58,7 @@ internal sealed class LocalChatStore
                 using var file = File.OpenRead(path);
                 var data = JsonSerializer.Deserialize<RoomData>(file);
                 if (data is not null && FileName(data.Id) == Path.GetFileName(path))
-                    rooms.Add(data.Id, MigrateProjectDirectory(data));
+                    rooms.Add(data.Id, MigrateConversations(MigrateProjectDirectory(data)));
             }
             catch (JsonException ex)
             {
@@ -60,11 +67,29 @@ internal sealed class LocalChatStore
         }
         if (!rooms.ContainsKey("main"))
         {
-            var main = new RoomData("main", "大厅", [], [], [], ProjectDirectory: string.Empty);
+            var main = new RoomData("main", "大厅", [], [], [], ProjectDirectory: string.Empty, Conversations: [new(0, [])]);
             Save(main);
             rooms.Add(main.Id, main);
         }
         return _rooms = rooms;
+    }
+
+    private static RoomData MigrateConversations(RoomData room)
+    {
+        if (room.Conversations is not null) return room;
+        var conversations = new List<ConversationData> { new(0, []) };
+        var active = room.ConversationStartId;
+        var markers = room.Messages.Where(message => message.StartsConversation).Select(message => message.Id)
+            .Append(active).Where(id => id > 0).Distinct().Order().ToArray();
+        conversations.AddRange(markers.Select(id => new ConversationData(id, [])));
+        return room with
+        {
+            Conversations = conversations,
+            Messages = room.Messages.Select(message => message with
+            {
+                ConversationId = markers.LastOrDefault(id => id <= message.Id),
+            }).ToList(),
+        };
     }
 
     private static RoomData MigrateProjectDirectory(RoomData room)
@@ -119,7 +144,8 @@ internal sealed class LocalChatStore
         lock (_sync)
         {
             var rooms = GetRooms();
-            var room = new RoomData(Guid.NewGuid().ToString("N"), name, [], [], [], ProjectDirectory: string.Empty);
+            var room = new RoomData(Guid.NewGuid().ToString("N"), name, [], [], [],
+                ProjectDirectory: string.Empty, Conversations: [new(0, [])]);
             Save(room);
             rooms.Add(room.Id, room);
             return ToInfo(room);
@@ -285,7 +311,11 @@ internal sealed class LocalChatStore
             var next = room with
             {
                 Agents = room.Agents.Where(agent => agent.Name != name).ToList(),
-                Members = room.Members.Where(member => member.Name != name).ToList()
+                Members = room.Members.Where(member => member.Name != name).ToList(),
+                Conversations = room.Conversations?.Select(conversation => conversation with
+                {
+                    Sessions = conversation.Sessions.Where(session => session.MemberId != target.MemberId).ToList()
+                }).ToList()
             };
             Save(next);
             GetRooms()[id] = next;
@@ -331,6 +361,9 @@ internal sealed class LocalChatStore
         if (GetRooms().Values.SelectMany(value => value.Agents).Any(agent => agent.MemberId != currentAgent &&
                 agent.Provider == provider && string.Equals(agent.ThreadId, conversation.Id, StringComparison.OrdinalIgnoreCase)))
             throw new IOException("此会话已经绑定到另一位 Agent。");
+        if (GetRooms().Values.SelectMany(value => value.Conversations ?? []).SelectMany(value => value.Sessions)
+            .Any(session => string.Equals(session.ThreadId, conversation.Id, StringComparison.OrdinalIgnoreCase)))
+            throw new IOException("此原生会话已绑定在另一段聊天室对话中。请切换到原来的对话。");
     }
 
     private static IReadOnlyList<string>? ValidateAdditionalProjects(RoomData room, IReadOnlyList<string>? directories, string? primary)
@@ -513,13 +546,107 @@ internal sealed class LocalChatStore
         {
             var room = GetRoom(id);
             var message = new RoomMessage(ToInfo(room).LastId + 1, from, text, mentions.ToList(),
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), null, model, attachments?.ToList());
-            var messages = room.Messages.Append(message).TakeLast(HistoryLimit).ToList();
-            var next = room with { Messages = messages };
-            Save(next);
-            GetRooms()[id] = next;
-            if (_updates.Remove(id, out var update)) update.TrySetResult();
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), null, model, attachments?.ToList(),
+                ConversationId: room.ConversationStartId);
+            SaveRoomAndSignal(room with { Messages = AppendToHistory(room, message) });
             return message;
+        }
+    }
+
+    internal RoomMessage StartConversation(string id)
+    {
+        lock (_sync)
+        {
+            var room = GetRoom(id);
+            var marker = room.Messages.LastOrDefault();
+            if (marker is { StartsConversation: true } && marker.Id == room.ConversationStartId) return marker;
+            var nextId = ToInfo(room).LastId + 1;
+            marker = new RoomMessage(nextId, "AI聊天室", "新对话", [],
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), null, null, StartsConversation: true, ConversationId: nextId);
+            var next = MoveConversation(room with { Conversations = [.. room.Conversations!, new(nextId, [])] }, nextId);
+            SaveRoomAndSignal(next with { Messages = AppendToHistory(room, marker) });
+            return marker;
+        }
+    }
+
+    internal long ActiveConversation(string id)
+    {
+        lock (_sync) return GetRoom(id).ConversationStartId;
+    }
+
+    internal List<ConversationInfo> Conversations(string id)
+    {
+        lock (_sync)
+        {
+            var room = GetRoom(id);
+            return room.Conversations!.Select((conversation, index) =>
+                new ConversationInfo(conversation.Id, index == 0 ? "原有对话" : $"对话 {index + 1}")).ToList();
+        }
+    }
+
+    internal void SelectConversation(string id, long conversationId)
+    {
+        lock (_sync)
+        {
+            var room = GetRoom(id);
+            if (room.ConversationStartId != conversationId)
+                SaveRoomAndSignal(MoveConversation(room, conversationId));
+        }
+    }
+
+    private static RoomData MoveConversation(RoomData room, long conversationId)
+    {
+        var target = room.Conversations!.FirstOrDefault(conversation => conversation.Id == conversationId)
+            ?? throw new IOException("找不到这段对话。");
+        var saved = room.Agents.Select(agent => new ConversationSession(agent.MemberId,
+            agent.ProjectDirectory ?? room.ProjectDirectory, agent.Connection?.Endpoint, agent.SourceThreadId,
+            agent.ThreadId, agent.LastMessageId, agent.NativeSessionTitle, agent.NativeConversationPinned)).ToList();
+        var agents = room.Agents.Select(agent =>
+        {
+            var session = target.Sessions.FirstOrDefault(value => value.MemberId == agent.MemberId &&
+                SameProject(value.Project, agent.ProjectDirectory ?? room.ProjectDirectory) &&
+                string.Equals(value.Endpoint, agent.Connection?.Endpoint, StringComparison.OrdinalIgnoreCase));
+            return agent with
+            {
+                SourceThreadId = session?.SourceThreadId, ThreadId = session?.ThreadId,
+                LastMessageId = session?.LastMessageId ?? 0,
+                NativeSessionTitle = session?.Title, NativeConversationPinned = session?.Pinned ?? false,
+            };
+        }).ToList();
+        return room with
+        {
+            ConversationStartId = conversationId, Agents = agents,
+            Conversations = room.Conversations!.Select(conversation => conversation.Id == room.ConversationStartId
+                ? conversation with { Sessions = saved } : conversation.Id == conversationId
+                    ? conversation with { Sessions = [] } : conversation).ToList(),
+        };
+    }
+
+    private static List<RoomMessage> AppendToHistory(RoomData room, RoomMessage message)
+    {
+        var messages = room.Messages.ToList();
+        if (messages.Count >= HistoryLimit &&
+            messages.Count(entry => entry.ConversationId == message.ConversationId) >= HistoryLimit)
+            messages.RemoveAt(messages.FindIndex(entry => entry.ConversationId == message.ConversationId));
+        messages.Add(message);
+        return messages;
+    }
+
+    private void SaveRoomAndSignal(RoomData room)
+    {
+        Save(room);
+        GetRooms()[room.Id] = room;
+        if (_updates.Remove(room.Id, out var update)) update.TrySetResult();
+    }
+
+    internal List<RoomMessage> ReadConversation(string id, long through, long since = 0, long? conversationId = null)
+    {
+        lock (_sync)
+        {
+            var room = GetRoom(id);
+            var selected = conversationId ?? room.ConversationStartId;
+            return room.Messages.Where(message => message.ConversationId == selected && !message.StartsConversation &&
+                message.Id > since && message.Id <= through).ToList();
         }
     }
 
