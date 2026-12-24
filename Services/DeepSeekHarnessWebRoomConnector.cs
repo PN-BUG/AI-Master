@@ -227,10 +227,10 @@ internal sealed class DeepSeekHarnessWebRoomConnector : IDisposable
         return null;
     }
 
-    private Task<JsonElement> RequestAsync(string method, object request, CancellationToken ct) =>
+    internal Task<JsonElement> RequestAsync(string method, object request, CancellationToken ct) =>
         InvokeAsync(method, new { request }, ct);
 
-    private async Task<JsonElement> InvokeAsync(string method, object args, CancellationToken ct,
+    internal async Task<JsonElement> InvokeAsync(string method, object args, CancellationToken ct,
         IReadOnlyList<string>? additionalWritableRoots = null)
     {
         object payload = additionalWritableRoots is { Count: > 0 } ? new { args, additionalWritableRoots } : new { args };

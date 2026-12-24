@@ -271,6 +271,7 @@ internal static partial class Program
         VerifyExternalRoomAgentsAsync().GetAwaiter().GetResult();
         VerifyHarnessRoomOutputAsync().GetAwaiter().GetResult();
         VerifyHarnessSessionAsync().GetAwaiter().GetResult();
+        VerifyDshProjectsAsync().GetAwaiter().GetResult();
         var copyAttempts = 0;
         const string clipboardText = "第一行\n第二行";
         Check(WindowsClipboardText.CopyWithRetryAsync(clipboardText, text =>
@@ -473,6 +474,7 @@ internal static partial class Program
                 @echo off
                 %SystemRoot%\System32\findstr.exe /c:"@DeepSeek Harness" >nul || exit /b 1
                 echo {"type":"thinking","text":"正在分析房间消息。"}
+                if exist "%~dp0wait-for-interrupt" %SystemRoot%\System32\ping.exe -n 12 127.0.0.1 >nul
                 %SystemRoot%\System32\ping.exe -n 3 127.0.0.1 >nul
                 echo {"type":"final","reason":{"kind":"completed"},"text":"Harness fixture reply"}
                 """.ReplaceLineEndings("\r\n"));
@@ -497,11 +499,20 @@ internal static partial class Program
                     "the full Harness mention reaches the CLI and returns its reply to the room");
                 PumpUntil(() => Control<Border>("AgentProgressPanel").Visibility == Visibility.Collapsed,
                     "the reasoning panel clears after the reply arrives");
+                File.WriteAllText(Path.Combine(launcherDirectory, "wait-for-interrupt"), "");
                 Control<TextBox>("InputBox").Text = "@DeepSeek Harness 停止测试";
                 Click("SendButton");
                 var interrupt = Control<Button>("InterruptAiButton");
-                PumpUntil(() => interrupt.IsEnabled && Control<Border>("AgentProgressPanel").Visibility == Visibility.Visible,
-                    "the room offers interruption while a reply is running");
+                try
+                {
+                    PumpUntil(() => interrupt.IsEnabled && Control<Border>("AgentProgressPanel").Visibility == Visibility.Visible,
+                        "the room offers interruption while a reply is running");
+                }
+                catch (InvalidOperationException ex)
+                {
+                    var last = localStore.Read(roomId, 0).Messages.Last();
+                    throw new InvalidOperationException($"Interrupt enabled={interrupt.IsEnabled}, progress={Control<Border>("AgentProgressPanel").Visibility}, last={last.Text}, mentions={string.Join(",", last.Mentions)}", ex);
+                }
                 Check(!Control<Button>("NewConversationButton").IsEnabled,
                     "a new conversation cannot replace the context of an active reply");
                 Click("InterruptAiButton");

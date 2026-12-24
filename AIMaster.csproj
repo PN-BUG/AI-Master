@@ -32,6 +32,7 @@
     <Resource Include="Resources\AIMaster.png" />
     <EmbeddedResource Include="Resources\ApplyUpdate.ps1" LogicalName="SharedUpdates.ApplyUpdate.ps1" />
     <Compile Remove="tests\**\*.cs" />
+    <Compile Remove="AIChat\AIMaster.Dsh\**\*.cs" />
     <Compile Remove="artifacts\**\*.cs" />
     <Page Remove="artifacts\**\*.xaml" />
   </ItemGroup>

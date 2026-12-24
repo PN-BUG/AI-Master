@@ -22,3 +22,4 @@ global using WpfRelativeSource = System.Windows.Data.RelativeSource;
 global using WpfRelativeSourceMode = System.Windows.Data.RelativeSourceMode;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AIMaster.Smoke")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AIMaster.Dsh")]

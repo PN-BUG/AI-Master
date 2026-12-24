@@ -39,7 +39,8 @@ internal sealed class LocalChatStore
         List<RoomMember> Members, List<RoomAgent> Agents, List<RoomCollaboration>? Collaborations = null,
         string? ProjectDirectory = null, List<string>? ProjectDirectories = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long ConversationStartId = 0,
-        List<ConversationData>? Conversations = null);
+        List<ConversationData>? Conversations = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long DshCursor = 0);
 
     private sealed record ConversationData(long Id, List<ConversationSession> Sessions);
     private sealed record ConversationSession(string MemberId, string? Project, string? Endpoint, string? SourceThreadId,
@@ -133,8 +134,46 @@ internal sealed class LocalChatStore
 
     internal List<RoomInfo> List()
     {
-        lock (_sync) return GetRooms().Values.OrderByDescending(room => room.Id == "main")
-            .ThenBy(room => room.Name, StringComparer.CurrentCultureIgnoreCase).Select(ToInfo).ToList();
+        lock (_sync)
+        {
+            var directory = DshProjectRoom.Folder(_root);
+            if (Directory.Exists(directory))
+                foreach (var file in Directory.EnumerateFiles(directory, "*.json")) ImportDsh(file);
+            return GetRooms().Values.OrderByDescending(room => room.Id == "main")
+                .ThenBy(room => room.Name, StringComparer.CurrentCultureIgnoreCase).Select(ToInfo).ToList();
+        }
+    }
+
+    // Only the desktop writes room-*.json. Import into the original conversation without
+    // exposing unrelated local messages, attachments or member credentials to the CLI.
+    private readonly Dictionary<string, (DateTime Updated, long Length)> _dshVersions = new();
+    private void ImportDsh(string file)
+    {
+        try
+        {
+            var info = new FileInfo(file);
+            if (!info.Exists) return;
+            var version = (info.LastWriteTimeUtc, info.Length);
+            if (_dshVersions.TryGetValue(file, out var seen) && seen == version) return;
+            var source = DshProjectRoom.Read(file);
+            var id = "dsh-" + source.Key;
+            var room = GetRooms().GetValueOrDefault(id) ?? new RoomData(id, source.Title, [], [], [],
+                ProjectDirectory: source.Project, ProjectDirectories: [source.Project], Conversations: [new(0, [])]);
+            if (source.LastId > room.DshCursor)
+            {
+                var messages = room.Messages;
+                var next = ToInfo(room).LastId;
+                foreach (var message in source.Messages.Where(m => m.Id > room.DshCursor))
+                    messages = AppendToHistory(room with { Messages = messages },
+                        new RoomMessage(++next, message.From, message.Text, [], message.At, null, null));
+                SaveRoomAndSignal(room with { Messages = messages, DshCursor = source.LastId });
+            }
+            _dshVersions[file] = version;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
+        {
+            // One damaged or temporarily unavailable journal must not prevent opening other rooms.
+        }
     }
 
     internal RoomInfo Create(string name)
@@ -156,6 +195,8 @@ internal sealed class LocalChatStore
     {
         lock (_sync)
         {
+            if (id.Length == 68 && id.StartsWith("dsh-", StringComparison.Ordinal) && id[4..].All(char.IsAsciiHexDigit))
+                ImportDsh(Path.Combine(DshProjectRoom.Folder(_root), id[4..] + ".json"));
             var room = GetRoom(id);
             return new RoomState(room.Name, room.Id, ToInfo(room).LastId, room.Members.ToList());
         }

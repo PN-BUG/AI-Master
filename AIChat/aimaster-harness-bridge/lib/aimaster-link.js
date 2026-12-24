@@ -7,8 +7,60 @@ import { dirname, isAbsolute, join } from 'node:path'
 const endpoints = new Set([
   'workspace/create', 'session/create', 'session/rename', 'session/projections',
   'session/state', 'session/list', 'session/prompt', 'session/wait', 'session/cancel', 'commands/execute',
+  'aimaster/attach', 'aimaster/activity',
 ])
 const maxRequestBytes = 2 * 1024 * 1024
+
+// Return only visible chat text, tool names and lifecycle events. Never forward
+// model reasoning, command arguments, tool results or plugin-injected context.
+export function activity(events, afterSeq) {
+  const items = []
+  let cursor = afterSeq
+  for (const e of events) {
+    if (e.seq <= afterSeq) continue
+    const d = e.data
+    const row = { seq: e.seq, type: e.type, turn: d?.turn, time: e.time }
+    cursor = e.seq
+    switch (e.type) {
+      case 'turn/start': break
+      case 'step/start': row.step = d.step; break
+      case 'turn/end': row.reason = d.reason?.kind; break
+      case 'tool/call': row.tool = d.name; break
+      case 'user/message':
+      case 'assistant/message': {
+        const message = e.type === 'user/message' ? d : d.message
+        if (e.type === 'user/message' && message.source?.kind !== 'user') continue
+        row.text = message.content?.filter(c => c.type === 'text').map(c => c.text).join('').trim()
+        if (!row.text) continue
+        if (e.type === 'user/message') row.requestId = message.source.rpcId
+        break
+      }
+      default: continue
+    }
+    items.push(row)
+  }
+  return { cursor, items }
+}
+
+async function projectActivity(ctx, request) {
+  const { sessionId, afterSeq } = request
+  if (!Number.isSafeInteger(afterSeq) || afterSeq < -1) throw new Error('invalid cursor')
+  const state = await ctx.sessionController.resolveAgent(sessionId)
+  if (!state.agent) throw new Error('session unavailable')
+  const session = state.agent.session
+  if (afterSeq >= session.seq) throw new Error('stale cursor')
+  return activity(session.snapshotEvents(afterSeq + 1), afterSeq)
+}
+
+async function attach(ctx, request) {
+  const { workspaceId, sessionId } = request
+  const workspace = ctx.workspaceRegistry.get(workspaceId)
+  if (!workspace || ctx.workspaceRegistry.archivedSessionIds.includes(sessionId))
+    throw new Error('invalid workspace or archived session')
+  // DSH validates the persisted header against the workspace's physical path.
+  if (!workspace.sessionIds.includes(sessionId)) await workspace.attachSession(sessionId)
+  return { attached: workspace.sessionIds.includes(sessionId) }
+}
 
 function reply(response, status, value) {
   if (response.destroyed) return
@@ -89,7 +141,9 @@ export function mount(ctx) {
         for (const path of roots) scope.disposers.push(ctx.sandboxPolicy.registerWritableRoot(state.agent.session, path))
       }
       const [namespace, method] = endpoint.split('/')
-      const value = await ctx.typertGateway.invoke({ namespace, method, args, peer, signal: lifetime.signal })
+      const value = endpoint === 'aimaster/activity' ? await projectActivity(ctx, args.request)
+        : endpoint === 'aimaster/attach' ? await attach(ctx, args.request)
+        : await ctx.typertGateway.invoke({ namespace, method, args, peer, signal: lifetime.signal })
       if (endpoint === 'session/cancel' || (endpoint === 'session/wait' && value.reason === 'idle'))
         clearScope(sessionId)
       result = { ok: true, value }

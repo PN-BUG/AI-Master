@@ -35,15 +35,23 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
         return options;
     }
 
-    internal async Task<List<CodexRoomSession>> DiscoverAsync(CancellationToken ct)
+    internal async Task<List<CodexRoomSession>> DiscoverAsync(CancellationToken ct, string? project = null)
     {
-        var response = await client.RequestAsync("thread/list", new JsonObject
+        var filter = new JsonObject
         {
             ["limit"] = 100,
             ["sortKey"] = "updated_at",
             ["sourceKinds"] = new JsonArray("cli", "vscode", "exec", "appServer", "unknown"),
             ["modelProviders"] = new JsonArray()
-        }, ct, TimeSpan.FromSeconds(25));
+        };
+        if (project != null)
+        {
+            // The normal list can repair JSONL history for every result. A large
+            // project can exhaust the DSH deadline before we get a single title.
+            filter["cwd"] = project;
+            filter["useStateDbOnly"] = true;
+        }
+        var response = await client.RequestAsync("thread/list", filter, ct, TimeSpan.FromSeconds(25));
         var sessions = new List<CodexRoomSession>();
         if (!response.TryGetProperty("data", out var list) || list.ValueKind != JsonValueKind.Array) return sessions;
         foreach (var item in list.EnumerateArray())
@@ -51,12 +59,141 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
             var id = Read(item, "id");
             if (string.IsNullOrWhiteSpace(id)) continue;
             var cwd = Read(item, "cwd") ?? string.Empty;
+            if (project != null && !SameDirectory(project, cwd)) continue;
             var title = Read(item, "name");
             if (string.IsNullOrWhiteSpace(title)) title = Read(item, "preview");
             if (string.IsNullOrWhiteSpace(title)) title = cwd.Length > 0 ? cwd : id;
             sessions.Add(new CodexRoomSession(id, title.ReplaceLineEndings(" "), cwd));
         }
         return sessions;
+    }
+
+    private static bool SameDirectory(string project, string? cwd) =>
+        !string.IsNullOrWhiteSpace(cwd) && Path.IsPathFullyQualified(cwd) &&
+        LocalChatStore.SameProject(Path.TrimEndingDirectorySeparator(Path.GetFullPath(cwd)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(project)));
+
+    // DSH handoffs must reach this exact desktop conversation. Never fork or resume elsewhere.
+    internal static void CheckHandoff(JsonElement thread, string id, string project, bool sending)
+    {
+        if (Read(thread, "id") != id || !SameDirectory(project, Read(thread, "cwd")))
+            throw new IOException("Codex 对话与 DSH 当前项目不匹配。");
+        if (!sending) return;
+        var turns = Property(thread, "turns");
+        if (turns.ValueKind != JsonValueKind.Array ||
+            Read(Property(thread, "status"), "type") == "active" ||
+            turns.EnumerateArray().Any(turn => Read(turn, "status") == "inProgress") ||
+            (turns.GetArrayLength() > 0 && Read(turns[turns.GetArrayLength() - 1], "status") == "interrupted" &&
+             Property(turns[turns.GetArrayLength() - 1], "completedAt").ValueKind != JsonValueKind.Number))
+            throw new IOException("目标对话正在运行或状态不明，未发送。");
+    }
+
+    private static JsonArray HandoffInput(string message, bool write)
+    {
+        if (string.IsNullOrWhiteSpace(message) || message.Length > 100000)
+            throw new IOException("请提供 1 至 100000 个字符的消息。");
+        var instruction = write
+            ? "来自 DSH 的项目任务。本轮可在当前项目内完成用户授权的文件修改或素材制作。遵守项目约定，不转派。请返回实际交付路径、验证结果和未完成项。"
+            : "来自 DSH 的项目消息。请只读回复，不修改文件、不构建、不转派。";
+        return new JsonArray(new JsonObject { ["type"] = "text", ["text"] = instruction + "\n\n" + message });
+    }
+
+    internal async Task<string> CreateHandoffAsync(string project, string topic, string message, CancellationToken ct,
+        bool write = false)
+    {
+        topic = topic.Trim();
+        if (topic.Length is < 1 or > 64 || topic.Any(char.IsControl))
+            throw new IOException("任务名应为 1 至 64 个可打印字符。");
+        var input = HandoffInput(message, write);
+        var title = "DSH · " + topic;
+        var result = await client.RequestAsync("thread/start", new JsonObject
+        {
+            ["cwd"] = project, ["ephemeral"] = false, ["approvalPolicy"] = "never",
+            ["sandbox"] = write ? "workspace-write" : "read-only"
+        }, ct, TimeSpan.FromSeconds(45));
+        var thread = Property(result, "thread");
+        var id = Read(thread, "id");
+        if (id == null || !Guid.TryParseExact(id, "D", out _) ||
+            Property(thread, "ephemeral").ValueKind != JsonValueKind.False ||
+            !SameDirectory(project, Read(thread, "cwd")))
+            throw new IOException("Codex 未确认本项目的持久对话，未发送任务。");
+        // Some versions only materialize a rollout after the first turn starts.
+        async Task<bool> SetTitleAsync()
+        {
+            try
+            {
+                await client.RequestAsync("thread/name/set", new JsonObject { ["threadId"] = id, ["name"] = title },
+                    ct, TimeSpan.FromSeconds(6));
+                return true;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && IsConnectorError(ex)) { return false; }
+        }
+        var named = await SetTitleAsync();
+        var receipt = await RunHandoffAsync(project, id, input, ct, write ? [project] : []);
+        if (!named) named = await SetTitleAsync();
+        return (named ? title : "对话标题未设置，请凭编号查找") + "\n" + receipt;
+    }
+
+    private async Task<string> RunHandoffAsync(string project, string threadId, JsonArray input, CancellationToken ct,
+        string[] roots)
+    {
+        string? accepted = null;
+        try
+        {
+            var answer = await RunTurnAsync(threadId, input, null, project, ct, roots, onAccepted: id => accepted = id);
+            return $"已完成 thread={threadId} turn={accepted}\ncodex://threads/{threadId}\n{answer}";
+        }
+        catch (Exception ex) when (IsConnectorError(ex))
+        {
+            throw new IOException(accepted == null
+                ? $"未取得回执，请核对 thread={threadId}，勿自动重发。"
+                : $"已提交但未取得最终回复，请查回执 thread={threadId} turn={accepted}，勿自动重发。", ex);
+        }
+    }
+
+    internal async Task<string> SendHandoffAsync(string project, string threadId, string message, CancellationToken ct,
+        bool write = false)
+    {
+        var input = HandoffInput(message, write);
+        CheckHandoff(await ReadDesktopHistoryAsync(threadId, ct, timeoutSeconds: 25), threadId, project, true);
+        string[] roots = write ? [project] : [];
+        using var desktop = await CodexDesktopRoomClient.TryOpenAsync(threadId, null, ct);
+        if (desktop is null)
+        {
+            // Recent desktop versions have no follower pipe. Resume only the existing ID
+            // and keep stdio alive until completion. Do not persist a sandbox override.
+            var resumed = await client.RequestAsync("thread/resume", new JsonObject
+            {
+                ["threadId"] = threadId, ["excludeTurns"] = false
+            }, ct, TimeSpan.FromSeconds(45));
+            CheckHandoff(resumed.GetProperty("thread"), threadId, project, true);
+            return await RunHandoffAsync(project, threadId, input, ct, roots);
+        }
+        try
+        {
+            var turn = await desktop.StartAsync(threadId, TurnParameters(threadId, input, null, project, roots), ct);
+            return $"Codex 已接收，尚未确认完成。thread={threadId} turn={turn}\ncodex://threads/{threadId}";
+        }
+        catch (Exception ex) when (IsConnectorError(ex))
+        {
+            throw new IOException("未取得 Codex 回执，送达状态未知。请先核对原对话，勿自动重发。", ex);
+        }
+    }
+
+    internal async Task<string> ReadHandoffAsync(string project, string threadId, string turnId, CancellationToken ct)
+    {
+        var thread = await ReadDesktopHistoryAsync(threadId, ct, timeoutSeconds: 25);
+        CheckHandoff(thread, threadId, project, false);
+        var turn = FindTurn(thread, turnId);
+        return Read(turn, "status") switch
+        {
+            "completed" => "已完成\n" + ReadDesktopReply(turn),
+            "inProgress" => "已接收，正在处理。",
+            "interrupted" when Property(turn, "completedAt").ValueKind != JsonValueKind.Number =>
+                "该回合尚无结束记录，可能仍在另一客户端处理中。请稍后查询，勿自动重发。",
+            "failed" or "interrupted" => "该回合失败或中断，没有完成回复。",
+            _ => "暂时未查到该回合，请核对回执，勿自动重发。"
+        };
     }
 
     internal async Task ReplyAsync(LocalChatRoom room, RoomAgent target, RoomMessage prompt, CancellationToken ct,
@@ -281,10 +418,10 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
         }
     }
 
-    private async Task<JsonElement> ReadDesktopHistoryAsync(string threadId, CancellationToken ct)
+    private async Task<JsonElement> ReadDesktopHistoryAsync(string threadId, CancellationToken ct, int timeoutSeconds = 6)
     {
         var result = await client.RequestAsync("thread/read", new JsonObject { ["threadId"] = threadId, ["includeTurns"] = true },
-            ct, TimeSpan.FromSeconds(6));
+            ct, TimeSpan.FromSeconds(timeoutSeconds));
         return Property(result, "thread");
     }
 
@@ -309,7 +446,7 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
     private static JsonElement Property(JsonElement root, string name) => RoomExternalHttp.Property(root, name);
 
     private async Task<string> RunTurnAsync(string threadId, JsonArray input, string? model, string cwd, CancellationToken ct,
-        string[] roots, Action<string>? progress = null)
+        string[] roots, Action<string>? progress = null, Action<string>? onAccepted = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var notifications = Channel.CreateUnbounded<(string Method, JsonElement Params)>(
@@ -335,6 +472,7 @@ internal sealed class CodexRoomConnector(CodexAppServerClient client, bool prefe
             // Retain the response ID if the user cancels while turn/start is in flight.
             var response = await client.RequestAsync("turn/start", turnParams, timeout: TimeSpan.FromSeconds(15));
             turnId = Read(response.GetProperty("turn"), "id") ?? throw new IOException("Codex 没有返回回复编号。");
+            onAccepted?.Invoke(turnId);
             deadline.Token.ThrowIfCancellationRequested();
             deadline.CancelAfter(_inactivityTimeout);
             var answers = new List<(string Text, string? Phase)>();

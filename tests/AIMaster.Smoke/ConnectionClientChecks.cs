@@ -216,7 +216,7 @@ internal static partial class Program
         var directory = Environment.GetEnvironmentVariable(ConnectionFixtureEnvironment);
         if (args.Length == 0 || args[0] != "app-server" || string.IsNullOrWhiteSpace(directory)) return false;
         var mode = File.ReadAllText(Path.Combine(directory, "mode"));
-        if (mode is "chat-room" or "chat-interrupt" or "chat-progress")
+        if (mode is "chat-room" or "chat-interrupt" or "chat-progress" or "dsh-handoff")
             Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var processId = Environment.ProcessId;
         File.WriteAllText(Path.Combine(directory, processId + ".started"), "started");
@@ -269,14 +269,35 @@ internal static partial class Program
                         }
                     }};
                 }
-                if (mode is "chat-room" or "chat-interrupt" or "chat-progress")
+                if (mode is "chat-room" or "chat-interrupt" or "chat-progress" or "dsh-handoff")
                 {
+                    if (mode == "dsh-handoff" && method == "thread/list")
+                        File.WriteAllText(Path.Combine(directory, "lookup.json"), root.GetProperty("params").GetRawText());
+                    if (mode == "dsh-handoff" && method is "thread/start" or "thread/name/set")
+                        File.WriteAllText(Path.Combine(directory, method == "thread/start" ? "created.json" : "title.json"),
+                            root.GetProperty("params").GetRawText());
                     response["result"] = method switch
                     {
                         "model/list" when root.GetProperty("params").TryGetProperty("cursor", out var cursor)
                             && cursor.GetString() == "next" => JsonNode.Parse("""{"data":[{"model":"codex-b","displayName":"Codex B"}]}"""),
                         "model/list" => JsonNode.Parse("""{"data":[{"id":"selection-a","model":"codex-a","displayName":"Codex A"},{"model":"hidden","hidden":true}],"nextCursor":"next"}"""),
+                        "thread/list" when mode == "dsh-handoff" => JsonNode.Parse("""
+                            {"data":[{"id":"fixture-thread","name":"测试对话","cwd":"G:/fixture"},
+                                     {"id":"unrelated","name":"同名目录","cwd":"G:/elsewhere/fixture"}]}
+                            """),
+                        "thread/read" or "thread/resume" when mode == "dsh-handoff" => JsonNode.Parse("""
+                            {"thread":{"id":"fixture-thread","cwd":"G:/fixture","status":{"type":"idle"},
+                              "turns":[{"id":"turn-1","status":"completed","items":[{"type":"agentMessage","text":"房间内的实际回复"}]}]}}
+                            """),
                         "thread/list" => JsonNode.Parse("""{"data":[{"id":"source-1","name":"已有会话","cwd":"G:/fixture"}]}"""),
+                        "thread/start" when mode == "dsh-handoff" => new JsonObject
+                        {
+                            ["thread"] = new JsonObject
+                            {
+                                ["id"] = "00112233-4455-6677-8899-aabbccddeeff", ["cwd"] = "G:/fixture",
+                                ["ephemeral"] = File.Exists(Path.Combine(directory, "force-ephemeral"))
+                            }
+                        },
                         "thread/start" => JsonNode.Parse("""{"thread":{"id":"room-native-1"},"model":"fixture-model"}"""),
                         "thread/fork" => JsonNode.Parse("""{"thread":{"id":"room-fork-1"},"model":"fixture-model"}"""),
                         "thread/resume" => new JsonObject
@@ -297,7 +318,7 @@ internal static partial class Program
                 }
             }
             Console.WriteLine(response.ToJsonString());
-            if ((mode is "chat-room" or "chat-progress") && method == "turn/start")
+            if ((mode is "chat-room" or "chat-progress" or "dsh-handoff") && method == "turn/start")
             {
                 var threadId = root.GetProperty("params").GetProperty("threadId").GetRawText();
                 if (mode == "chat-progress")

@@ -27,6 +27,7 @@ internal static class DeepSeekHarnessRoomConnector
 
     internal static string? FindLauncher(string? configured = null)
     {
+        configured ??= Environment.GetEnvironmentVariable("AIMASTER_DSH_LAUNCHER");
         if (configured is not null)
             return IsLauncherFile(configured) && File.Exists(configured) ? configured : null;
         var searchPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
@@ -152,7 +153,7 @@ internal static class DeepSeekHarnessRoomConnector
         return output.Reply;
     }
 
-    private static async Task<HarnessOutput> GenerateCoreAsync(string directory, string task, string? deepSeekKey,
+    internal static async Task<HarnessOutput> GenerateCoreAsync(string directory, string task, string? deepSeekKey,
         string? openCodeGoKey, CancellationToken cancellationToken, string? configuredLauncher, string? sessionId,
         bool allowWrites, Action<string>? progress, Action<string>? onSession = null)
     {
@@ -233,6 +234,9 @@ internal static class DeepSeekHarnessRoomConnector
     internal static ProcessStartInfo CreateStartInfo(string launcher, string directory, string? key,
         string? overlay = null, string permissionMode = "read-only", string? sessionId = null)
     {
+        if (sessionId is not null && (sessionId.Length is 0 or > 200 ||
+            sessionId.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('-' or '_'))))
+            throw new IOException("Harness 会话编号无效。");
         var batch = launcher.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
         var profile = overlay is null ? "headless" : batch
             ? "--profile headless --patch \"%AIMASTER_DSH_PATCH%\""
@@ -401,7 +405,8 @@ internal static class DeepSeekHarnessRoomConnector
 
     private static string Clip(string value, int max) => value.Length <= max ? value : value[..max] + "…";
 
-    private sealed class HarnessSessionMismatchException : Exception
+    private sealed class HarnessSessionMismatchException : IOException
     {
+        public HarnessSessionMismatchException() : base("DSH 无法继续此会话，请检查项目目录或换一个任务名。") { }
     }
 }
