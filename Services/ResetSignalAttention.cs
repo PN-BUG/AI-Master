@@ -52,6 +52,12 @@ internal sealed class ResetSignalAttention
             "官方账号数据已检测到额度恢复。"));
     }
 
+    /// <summary>Hides an official recovery reminder once the recovered quota is no longer usable.</summary>
+    public void WithdrawRecovery()
+    {
+        if (_state is { Dismissed: false, Latest.Kind: "recovery" }) Save(_state with { Dismissed = true });
+    }
+
     private static bool IsRecent(DateTimeOffset at, DateTimeOffset now) =>
         at <= now && now - at <= TimeSpan.FromHours(24);
 

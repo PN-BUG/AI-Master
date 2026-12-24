@@ -72,9 +72,10 @@ internal sealed class AccountResetTracker
 
     public IReadOnlyList<AiLimitWindow> Observe(IEnumerable<AiLimitWindow> limits, DateTimeOffset now)
     {
+        var currentLimits = limits as IReadOnlyCollection<AiLimitWindow> ?? limits.ToList();
         var next = new State { Previous = new(_state.Previous), LastRecoveryAt = _state.LastRecoveryAt };
         var recovered = new List<AiLimitWindow>();
-        foreach (var current in limits)
+        foreach (var current in currentLimits)
         {
             if (current.ResetsAt is null || current.WindowDurationMinutes <= 0 || !double.IsFinite(current.UsedPercent) ||
                 current.UsedPercent is < 0 or > 100) continue;
@@ -96,7 +97,9 @@ internal sealed class AccountResetTracker
             next.Previous[key] = new(current, now);
         }
         if (next.Previous.Count == 0) return [];
-        if (recovered.Count > 0) next.LastRecoveryAt = now;
+        // Resetting the five-hour window restores nothing while the account's weekly quota is exhausted.
+        var meaningful = recovered.Where(item => QuotaRecoveryPolicy.IsMeaningfulRecovery(item, currentLimits)).ToList();
+        if (meaningful.Count > 0) next.LastRecoveryAt = now;
         // Commit before reporting; a failed write must leave the reset available for retry.
         if (_path is not null)
         {
@@ -106,6 +109,6 @@ internal sealed class AccountResetTracker
             File.Move(temporary, _path, overwrite: true);
         }
         _state = next;
-        return recovered;
+        return meaningful;
     }
 }

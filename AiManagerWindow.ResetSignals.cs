@@ -120,7 +120,10 @@ public partial class AiManagerWindow
             try
             {
                 if (data is not null) _resetAttention.Observe(data);
-                _resetAttention.ObserveRecovery(_lastAccountRecovery, DateTimeOffset.Now);
+                if (HasMeaningfulAccountRecovery())
+                    _resetAttention.ObserveRecovery(_lastAccountRecovery, DateTimeOffset.Now);
+                else
+                    _resetAttention.WithdrawRecovery();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -211,7 +214,7 @@ public partial class AiManagerWindow
             _resetCatchUpPending = false;
             return;
         }
-        if (_resetNotificationHistory.CanCatchUp(_lastAccountRecovery, now))
+        if (HasMeaningfulAccountRecovery() && _resetNotificationHistory.CanCatchUp(_lastAccountRecovery, now))
         {
             if (SendResetNotification(L("账号额度已恢复", "Account quota recovered"),
                     L($"今日 {_lastAccountRecovery!.Value.LocalDateTime:HH:mm} 已检测到账号额度恢复。补发今日重置提醒，单击查看详情。",
@@ -227,6 +230,14 @@ public partial class AiManagerWindow
                 announcement.SummaryText + L(" · 补发今日提醒；社区转述，到账以账号数据为准。",
                     " · Missed reminder for today. Community report; account data confirms recovery."), announcement.Key))
             _resetCatchUpPending = false;
+    }
+
+    // Legacy state may hold a recovery recorded before suppressed resets were filtered out.
+    private bool HasMeaningfulAccountRecovery()
+    {
+        if (_lastAccountRecovery is null) return false;
+        return _service.LastSnapshot is not { IsDeepSeek: false } snapshot ||
+               snapshot.Limits.Count == 0 || !QuotaRecoveryPolicy.IsWeeklyExhausted(snapshot.Limits);
     }
 
     private bool SendResetNotification(string title, string message, string eventKey)

@@ -243,9 +243,12 @@ internal static partial class Program
         Check(future.Observe([Limit(0, now.AddDays(8))], now.AddMinutes(1)).Count == 0,
             "a future period start cannot announce a reset before it occurs");
 
-        AiLimitWindow ShortLimit(double used, DateTimeOffset reset) => new()
-            { LimitId = "codex", UsedPercent = used, ResetsAt = reset,
+        AiLimitWindow ShortLimit(double used, DateTimeOffset reset, string id = "codex") => new()
+            { LimitId = id, UsedPercent = used, ResetsAt = reset,
                 WindowDurationMinutes = 300, IsPrimary = true };
+        AiLimitWindow WeeklyLimit(double used, DateTimeOffset reset, string id = "codex") => new()
+            { LimitId = id, UsedPercent = used, ResetsAt = reset,
+                WindowDurationMinutes = 10080, IsPrimary = false };
         var rolling = new AccountResetTracker();
         rolling.Observe([ShortLimit(0, now.AddHours(5))], now);
         for (var minute = 1; minute <= 3; minute++)
@@ -264,6 +267,44 @@ internal static partial class Program
         idle.Observe([ShortLimit(0, now.AddHours(5))], now);
         Check(idle.Observe([ShortLimit(0, now.AddHours(11))], now.AddHours(6)).Count == 0,
             "resuming after an unused window expires does not claim quota recovery");
+
+        var weeklyDeadline = now.AddDays(3);
+        var blocked = new AccountResetTracker();
+        blocked.Observe([ShortLimit(80, now.AddMinutes(30)), WeeklyLimit(100, weeklyDeadline)], now);
+        Check(blocked.Observe([ShortLimit(0, now.AddHours(5)), WeeklyLimit(100, weeklyDeadline)], now.AddHours(1)).Count == 0 &&
+              blocked.LastRecoveryAt is null,
+            "a five-hour reset does not claim recovered quota while the same account's weekly quota is exhausted");
+        Check(blocked.Observe([ShortLimit(0, now.AddHours(5)), WeeklyLimit(100, weeklyDeadline)], now.AddHours(2)).Count == 0 &&
+              blocked.LastRecoveryAt is null,
+            "a suppressed five-hour reset stays silent on later polls");
+        var weeklyReset = weeklyDeadline.AddMinutes(1);
+        var weeklyRecovered = blocked.Observe([ShortLimit(10, weeklyReset.AddHours(5)),
+            WeeklyLimit(5, now.AddDays(10))], weeklyReset);
+        Check(weeklyRecovered.Count == 1 && weeklyRecovered[0].WindowDurationMinutes == 10080 &&
+              blocked.LastRecoveryAt == weeklyReset,
+            "a weekly reset still alerts after the suppressed five-hour reset");
+        Check(blocked.Observe([ShortLimit(20, weeklyReset.AddHours(10)), WeeklyLimit(30, now.AddDays(10))],
+                  weeklyReset.AddHours(5).AddMinutes(1)).Count == 1,
+            "five-hour resets alert again once the weekly quota is usable");
+
+        var usable = new AccountResetTracker();
+        usable.Observe([ShortLimit(80, now.AddMinutes(30)), WeeklyLimit(60, weeklyDeadline)], now);
+        Check(usable.Observe([ShortLimit(5, now.AddHours(5)), WeeklyLimit(60, weeklyDeadline)], now.AddHours(1)).Count == 1 &&
+              usable.LastRecoveryAt == now.AddHours(1),
+            "a five-hour reset still alerts while weekly quota remains");
+        var otherBucket = new AccountResetTracker();
+        otherBucket.Observe([ShortLimit(80, now.AddMinutes(30)), WeeklyLimit(100, weeklyDeadline, "other")], now);
+        Check(otherBucket.Observe([ShortLimit(5, now.AddHours(5)), WeeklyLimit(100, weeklyDeadline, "other")], now.AddHours(1)).Count == 1,
+            "another bucket's exhausted weekly quota does not silence this account's recovery");
+        var unknownWeekly = new AccountResetTracker();
+        unknownWeekly.Observe([ShortLimit(80, now.AddMinutes(30)), WeeklyLimit(double.NaN, weeklyDeadline)], now);
+        Check(unknownWeekly.Observe([ShortLimit(5, now.AddHours(5)), WeeklyLimit(double.NaN, weeklyDeadline)], now.AddHours(1)).Count == 1,
+            "unknown weekly quota readings do not suppress a detected recovery");
+        Check(QuotaRecoveryPolicy.IsWeeklyExhausted([WeeklyLimit(100, weeklyDeadline)]) &&
+              !QuotaRecoveryPolicy.IsWeeklyExhausted([WeeklyLimit(100, weeklyDeadline), WeeklyLimit(20, weeklyDeadline, "other")]) &&
+              !QuotaRecoveryPolicy.IsWeeklyExhausted([WeeklyLimit(double.NaN, weeklyDeadline)]) &&
+              !QuotaRecoveryPolicy.IsWeeklyExhausted([ShortLimit(100, weeklyDeadline)]),
+            "existing recovery reminders are withdrawn only when reported weekly quota is provably exhausted");
 
         var directory = Path.Combine(Path.GetTempPath(), "aimaster-account-reset-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(directory, "state.json");
@@ -288,6 +329,23 @@ internal static partial class Program
             }
             Check(persistent.Observe([Limit(1, now.AddDays(8))], now.AddDays(1)).Count == 1,
                 "recovery can be retried after a state write failure");
+
+            var blockedPath = Path.Combine(directory, "blocked.json");
+            var blockedState = new AccountResetTracker(blockedPath);
+            blockedState.Observe([ShortLimit(80, now.AddMinutes(30)), WeeklyLimit(100, weeklyDeadline)], now);
+            blockedState.Observe([ShortLimit(0, now.AddHours(5)), WeeklyLimit(100, weeklyDeadline)], now.AddHours(1));
+            blockedState = new AccountResetTracker(blockedPath);
+            Check(blockedState.LastRecoveryAt is null &&
+                  blockedState.Observe([ShortLimit(0, now.AddHours(5).AddMinutes(1)), WeeklyLimit(100, weeklyDeadline)], now.AddHours(2)).Count == 0,
+                "a suppressed five-hour reset is not replayed as a missed recovery after restart");
+
+            var attentionPath = Path.Combine(directory, "attention.json");
+            var attention = new ResetSignalAttention(attentionPath);
+            attention.ObserveRecovery(now.AddMinutes(-1), now);
+            Check(attention.Pending?.Kind == "recovery", "an official recovery creates its in-app reminder");
+            attention.WithdrawRecovery();
+            Check(attention.Pending is null && new ResetSignalAttention(attentionPath).Pending is null,
+                "an account recovery reminder is withdrawn and stays hidden after restart");
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
         Console.WriteLine("Account reset recovery checks passed.");
